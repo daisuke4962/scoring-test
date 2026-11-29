@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>試作ホスト</title>
+<style>
+  :root { color-scheme: light dark; --bg: #fafafa; --fg: #222; --muted: #777; --line: #ddd; --card: #fff; --accent: #1f6fd1; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #151515; --fg: #eee; --muted: #999; --line: #333; --card: #1e1e1e; --accent: #5aa9ff; } }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 1200px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; grid-template-columns: 380px 1fr; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; }
+  h2 { font-size: 15px; margin: 0 0 8px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  img { width: 100%; max-width: 340px; image-rendering: pixelated; background: #fff; }
+  a { color: var(--accent); word-break: break-all; }
+  input { font: inherit; padding: 6px 8px; width: 100%; box-sizing: border-box; }
+  button { font: inherit; padding: 6px 12px; margin-top: 6px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+  td, th { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  th:first-child, td:first-child, td.l, th.l { text-align: left; }
+  .wide { grid-column: 1 / -1; overflow-x: auto; }
+  .big { font-size: 28px; font-weight: 700; }
+</style>
+</head>
+<body>
+<main>
+  <div style="display:grid;gap:16px;align-content:start">
+    <section>
+      <h2>参加用の URL（トンネル）</h2>
+      <div id="tunnel" class="muted">-</div>
+      <img id="qr" alt="" hidden>
+    </section>
+    <section>
+      <h2>YouTube の動画</h2>
+      <p class="muted"><a href="/clip.mp4" download="sync-clip.mp4">試験用の動画（sync-clip.mp4）</a> を YouTube に「限定公開」でアップロードし、その URL を貼ってください。</p>
+      <input id="yt" placeholder="https://youtu.be/...">
+      <button id="saveYt">設定する</button>
+      <div id="ytNow" class="muted"></div>
+    </section>
+    <section>
+      <h2>同じ PC で測る</h2>
+      <p class="muted"><a href="/" target="_blank">参加画面を開く</a>（PC の動画と YouTube を比べられます）</p>
+    </section>
+  </div>
+  <section>
+    <h2>接続中</h2>
+    <div><span class="big" id="total">0</span> <span class="muted" id="bots"></span></div>
+    <table id="clients"></table>
+  </section>
+  <section class="wide">
+    <h2>測定結果 <button id="reset" style="margin-left:8px">消去</button></h2>
+    <p class="muted">ずれ = タップした再生位置 − 光った時刻（人の反応の遅れを含む）。「補正」は、最後に値が変わってからの経過時間を足したもの。
+      位置の更新: 再生中に値が変わる回数（毎秒）と、同じ値が続いた最長時間。</p>
+    <table id="runs"></table>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const device = ua => /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'Mac' : '?';
+const browser = ua => /Edg\//.test(ua) ? 'Edge' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /FxiOS|Firefox/.test(ua) ? 'Firefox' : /Safari/.test(ua) ? 'Safari' : '?';
+const howJa = { unmuted: '音あり', muted: '消音', 'needs-tap': '手動再生', failed: '失敗', pending: '…' };
+let lastQr = '';
+
+async function refresh() {
+  let s;
+  try { s = await (await fetch('/api/host')).json(); } catch { return; }
+  $('tunnel').innerHTML = s.tunnelUrl ? `<a href="${esc(s.tunnelUrl)}" target="_blank">${esc(s.tunnelUrl)}</a>` : esc(s.tunnelState);
+  if (s.tunnelQr && s.tunnelQr !== lastQr) { $('qr').src = s.tunnelQr; $('qr').hidden = false; lastQr = s.tunnelQr; }
+  if (!s.tunnelQr) $('qr').hidden = true;
+  $('ytNow').textContent = s.youtubeId ? `設定中: ${s.youtubeId}` : '未設定';
+  $('total').textContent = s.clients.total;
+  $('bots').textContent = s.clients.bots ? `（うち負荷試験 ${s.clients.bots}）` : '';
+  $('clients').innerHTML = '<tr><th>名前</th><th class="l">端末</th><th class="l">経路</th><th>往復</th></tr>' +
+    s.clients.people.map(c => `<tr><td>${esc(c.name || '#' + c.id)}</td><td class="l">${device(c.ua)} ${browser(c.ua)}</td><td class="l">${c.via === 'tunnel' ? 'トンネル' : '会場内'}</td><td>${c.rtt ?? '-'} ms</td></tr>`).join('');
+  const cell = x => x === null || x === undefined ? '—' : x;
+  $('runs').innerHTML = '<tr><th>名前</th><th class="l">端末</th><th class="l">方式</th><th class="l">再生</th><th>窓内</th><th>平均</th><th>ばらつき</th><th>補正 平均</th><th>補正 ばらつき</th><th>位置の更新</th><th>最長の停止</th><th class="l">各回のずれ（補正, ms）</th></tr>' +
+    s.runs.map(r => `<tr>
+      <td>${esc(r.name || '-')}</td><td class="l">${device(r.ua)} ${browser(r.ua)} / ${r.via === 'tunnel' ? 'トンネル' : '会場内'}</td>
+      <td class="l">${r.mode === 'yt' ? 'YouTube' : 'PC'}</td><td class="l">${howJa[r.how] ?? esc(r.how)}</td>
+      <td>${r.raw.hits ?? 0}/${r.marks}</td>
+      <td>${cell(r.raw.meanMs)}</td><td>${cell(r.raw.sdMs)}</td>
+      <td>${cell(r.est.meanMs)}</td><td>${cell(r.est.sdMs)}</td>
+      <td>${r.position ? r.position.updatesPerSec + '/s' : '—'}</td><td>${r.position ? r.position.holdMs + ' ms' : '—'}</td>
+      <td class="l">${r.est.deltas.map(cell).join(' ')}</td></tr>`).join('');
+}
+$('saveYt').onclick = async () => {
+  const r = await fetch('/api/youtube', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: $('yt').value }) });
+  if (!r.ok) alert('YouTube の URL か ID として読めませんでした。'); else $('yt').value = '';
+  refresh();
+};
+$('reset').onclick = async () => { if (confirm('測定結果を画面から消しますか？（ログファイルは残ります）')) { await fetch('/api/reset', { method: 'POST' }); refresh(); } };
+refresh(); setInterval(refresh, 1500);
+</script>
+</body>
+</html>

@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>オンライン試作</title>
+<style>
+  :root { color-scheme: dark; --bg: #111; --fg: #eee; --muted: #999; --accent: #2a8cff; --ok: #3c3; --warn: #e93; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
+  main { max-width: 720px; margin: 0 auto; padding: 12px 16px 24px; }
+  h1 { font-size: 18px; margin: 4px 0 12px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+  input { font: inherit; padding: 8px 10px; border-radius: 6px; border: 1px solid #444; background: #222; color: var(--fg); flex: 1; min-width: 0; }
+  button { font: inherit; padding: 10px 14px; border-radius: 8px; border: 0; background: #333; color: var(--fg); }
+  button.primary { background: var(--accent); }
+  button:disabled { opacity: .4; }
+  .stage { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 6px; overflow: hidden; }
+  .stage > div, .stage iframe, .stage video { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #tap { width: 100%; height: 34vh; min-height: 140px; margin-top: 12px; font-size: 32px; font-weight: 700; background: #1d4f8a; border-radius: 14px; touch-action: none; }
+  #tap.flash { background: #5aa9ff; }
+  .status { font-size: 13px; color: var(--muted); display: flex; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+  .status b { color: var(--fg); font-weight: 600; }
+  .msg { margin: 8px 0; padding: 8px 10px; border-radius: 6px; background: #2a2a18; color: #ffd; display: none; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; margin-top: 8px; font-variant-numeric: tabular-nums; }
+  td, th { padding: 3px 6px; border-bottom: 1px solid #333; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>オンライン採点の試作（時刻の精度）</h1>
+
+  <section id="setup">
+    <div class="row"><input id="name" placeholder="名前（例: 山田 iPhone）" maxlength="40"></div>
+    <div class="row">
+      <button id="modeYt" class="primary">YouTube で測る</button>
+      <button id="modeLocal">PC の動画で測る（会場内のみ）</button>
+    </div>
+    <p class="status">画面が白く光った瞬間に、下の大きなボタンを押してください。60秒で12回光ります。</p>
+  </section>
+
+  <section id="test" class="hidden">
+    <div class="stage" id="stage"></div>
+    <div class="msg" id="msg"></div>
+    <div class="row"><button id="start" class="primary">再生する</button><span id="modeLabel" class="status"></span></div>
+    <button id="tap">光ったら押す</button>
+    <div class="status">
+      <span>通信の往復 <b id="rtt">-</b></span>
+      <span>画面の固定 <b id="wake">-</b></span>
+      <span>タップ <b id="taps">0</b></span>
+      <span>再生位置 <b id="pos">-</b></span>
+    </div>
+  </section>
+
+  <section id="result" class="hidden">
+    <h1>結果（光った時刻からのずれ、ミリ秒）</h1>
+    <div id="summary"></div>
+    <table id="table"></table>
+    <div class="row"><button id="again" class="primary">もう一度</button><button id="switch">方式を変えて測る</button></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let state, ws, mode, player, video, runId = '', running = false, taps = [], samples = [];
+let lastV = -1, lastChange = 0, rafId = 0, wakeLock = null;
+
+// ---------- connection ----------
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws.onopen = () => send({ type: 'hello', name: $('name').value, ua: navigator.userAgent });
+  ws.onmessage = e => {
+    const msg = JSON.parse(e.data);
+    if (msg.type === 'pong') { const ms = Math.round(performance.now() - msg.c); $('rtt').textContent = ms + ' ms'; send({ type: 'rtt', ms }); }
+  };
+  ws.onclose = () => { $('rtt').textContent = '切断。再接続中…'; setTimeout(connect, 1500); };
+}
+const send = m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
+setInterval(() => send({ type: 'ping', c: performance.now() }), 2000);
+
+// ---------- players ----------
+// Both players expose the same three things: the reported position, whether it is playing, and start().
+const YT_READY = new Promise(res => { window.onYouTubeIframeAPIReady = res; });
+function loadYtApi() {
+  if (document.querySelector('script[src*="iframe_api"]')) return;
+  const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; document.head.append(s);
+}
+
+async function setupYoutube() {
+  loadYtApi(); await YT_READY;
+  $('stage').innerHTML = '<div id="yt"></div>';
+  await new Promise(res => {
+    player = new YT.Player('yt', {
+      videoId: state.youtubeId,
+      playerVars: { playsinline: 1, controls: 0, disablekb: 1, rel: 0, fs: 0, iv_load_policy: 3, origin: location.origin },
+      events: { onReady: res, onStateChange: e => { if (e.data === YT.PlayerState.ENDED) finish(); } },
+    });
+  });
+}
+function setupLocal() {
+  $('stage').innerHTML = '<video id="vid" src="/clip.mp4" playsinline preload="auto"></video>';
+  video = $('vid');
+  video.onended = finish;
+}
+const getPos = () => mode === 'yt' ? (player?.getCurrentTime?.() ?? 0) : (video?.currentTime ?? 0);
+const isPlaying = () => mode === 'yt'
+  ? player?.getPlayerState?.() === 1
+  : Boolean(video && !video.paused && !video.ended && video.readyState >= 3);
+
+// The reported position may only update every so often. `est` extends the last new value by the time
+// since it changed, which is what the real app would do if `raw` turns out to be too coarse.
+function readTime() {
+  const now = performance.now(), v = getPos(), playing = isPlaying();
+  if (v !== lastV) { lastV = v; lastChange = now; }
+  const est = playing ? lastV + (now - lastChange) / 1000 : v;
+  return { now, raw: v, est, playing };
+}
+
+function sampleLoop() {
+  const r = readTime();
+  if (running) samples.push([Math.round(r.now * 10) / 10, Math.round(r.raw * 1000) / 1000, r.playing ? 1 : 0]);
+  $('pos').textContent = r.raw.toFixed(2) + ' s';
+  if (running && r.raw > 59.5) finish();
+  rafId = requestAnimationFrame(sampleLoop);
+}
+
+// ---------- run ----------
+async function start() {
+  $('start').disabled = true;
+  runId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+  taps = []; samples = []; lastV = -1; $('taps').textContent = '0';
+  running = true;
+  send({ type: 'run-start', runId, mode, how: 'pending' });
+  requestWake();
+  let how = 'unmuted';
+  if (mode === 'yt') {
+    player.unMute(); player.seekTo(0, true); player.playVideo();
+    if (!(await waitPlaying(1500))) {
+      player.mute(); player.playVideo(); how = 'muted';
+      if (!(await waitPlaying(1500))) { how = 'needs-tap'; showMsg('動画の上を直接タップして再生してください。'); }
+    }
+  } else {
+    video.currentTime = 0;
+    try { await video.play(); } catch { video.muted = true; how = 'muted'; try { await video.play(); } catch { how = 'failed'; } }
+  }
+  if (how === 'muted') showMsg('音なしで再生しています（自動再生の制限）。');
+  send({ type: 'note', runId, how });
+}
+function waitPlaying(ms) {
+  return new Promise(res => {
+    const t0 = performance.now();
+    const tick = () => isPlaying() ? res(true) : performance.now() - t0 > ms ? res(false) : setTimeout(tick, 100);
+    tick();
+  });
+}
+
+function onTap(el) {
+  if (!running) return;
+  const r = readTime();
+  taps.push(r.est);
+  send({ type: 'tap', runId, raw: r.raw, est: r.est, playing: r.playing });
+  $('taps').textContent = String(taps.length);
+  el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 110);
+}
+
+function finish() {
+  if (!running) return;
+  running = false;
+  send({ type: 'samples', runId, samples });
+  if (mode === 'yt') player.pauseVideo(); else video.pause();
+  releaseWake();
+  showResult();
+}
+
+function showResult() {
+  const { marks, lead, tolerance } = state;
+  const rows = marks.map(m => {
+    const hit = taps.filter(t => t >= m - lead && t <= m + tolerance).sort((a, b) => a - b)[0];
+    return { m, d: hit === undefined ? null : Math.round((hit - m) * 1000) };
+  });
+  const ds = rows.map(r => r.d).filter(d => d !== null);
+  const mean = ds.length ? Math.round(ds.reduce((a, b) => a + b, 0) / ds.length) : null;
+  $('summary').innerHTML = `<p>${mode === 'yt' ? 'YouTube' : 'PC の動画'}：12回中 <b>${ds.length}</b> 回が判定の窓内。平均のずれ <b>${mean ?? '-'} ms</b>（反応の遅れを含みます）</p>`;
+  $('table').innerHTML = '<tr><th>光った時刻</th><th>ずれ</th></tr>' + rows.map(r => `<tr><td>${r.m.toFixed(1)} s</td><td>${r.d === null ? '—' : r.d + ' ms'}</td></tr>`).join('');
+  $('test').classList.add('hidden'); $('result').classList.remove('hidden');
+}
+
+// ---------- screen lock ----------
+async function requestWake() {
+  if (!('wakeLock' in navigator)) { $('wake').textContent = '非対応'; return; }
+  try { wakeLock = await navigator.wakeLock.request('screen'); $('wake').textContent = '有効'; }
+  catch (e) { $('wake').textContent = '失敗'; }
+}
+function releaseWake() { wakeLock?.release().catch(() => {}); wakeLock = null; }
+
+function showMsg(text) { const m = $('msg'); m.textContent = text; m.style.display = 'block'; }
+
+// ---------- wiring ----------
+async function choose(m) {
+  localStorage.setItem('name', $('name').value);
+  send({ type: 'hello', name: $('name').value, ua: navigator.userAgent });
+  mode = m;
+  $('setup').classList.add('hidden'); $('result').classList.add('hidden'); $('test').classList.remove('hidden');
+  $('msg').style.display = 'none';
+  $('modeLabel').textContent = m === 'yt' ? 'YouTube' : 'PC の動画';
+  $('start').disabled = true;
+  if (m === 'yt') await setupYoutube(); else setupLocal();
+  $('start').disabled = false;
+}
+
+(async () => {
+  try { $('name').value = localStorage.getItem('name') || ''; } catch {}
+  state = await (await fetch('/api/state')).json();
+  if (!state.youtubeId) { $('modeYt').disabled = true; $('modeYt').textContent = 'YouTube（動画が未設定）'; }
+  if (state.viaTunnel) $('modeLocal').classList.add('hidden');
+  connect();
+  $('modeYt').onclick = () => choose('yt');
+  $('modeLocal').onclick = () => choose('local');
+  $('start').onclick = start;
+  $('again').onclick = () => { $('result').classList.add('hidden'); $('test').classList.remove('hidden'); $('start').disabled = false; $('msg').style.display = 'none'; };
+  $('switch').onclick = () => { $('result').classList.add('hidden'); $('setup').classList.remove('hidden'); };
+  const tap = $('tap');
+  tap.addEventListener('pointerdown', e => { e.preventDefault(); onTap(tap); });
+  rafId = requestAnimationFrame(sampleLoop);
+})();
+</script>
+</body>
+</html>

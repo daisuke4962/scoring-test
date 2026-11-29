@@ -174,7 +174,7 @@ function App() {
           const src: Source = msg.youtube === undefined ? 'file' : msg.youtube ? 'yt' : 'none';
           // After a reconnect the server sends the question in hand again. Mid-question, keep going.
           const p = phaseRef.current;
-          if (cueRef.current?.id === msg.question.id && src === sourceRef.current && ['ready', 'playing', 'grace', 'done', 'result', 'needsTap'].includes(p)) {
+          if (cueRef.current?.id === msg.question.id && src === sourceRef.current && (msg.youtube ?? null) === youtubeRef.current && ['ready', 'playing', 'grace', 'done', 'result', 'needsTap'].includes(p)) {
             sock.send({ type: 'loaded', videoId: msg.video.id });
             break;
           }

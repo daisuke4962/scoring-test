@@ -411,6 +411,9 @@ wss.on('connection', (ws, req) => {
           const f = readMarks(msg.videoId);
           writeFileSync(marksPath(msg.videoId), JSON.stringify({ ...f, youtube: youtube || null }, null, 2));
           for (const i of instructors) sendInfo(i);
+          // Phones online already holding this clip's question were told the old link (or none):
+          // tell them the new one, so the instructor need not send the question again.
+          if (current?.videoId === msg.videoId) for (const t of trainees.values()) if (t.remote) sendLoad(t);
           break;
         }
         case 'getMarks': {

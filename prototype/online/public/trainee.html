@@ -19,6 +19,10 @@
   button:disabled { opacity: .4; }
   .stage { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 6px; overflow: hidden; }
   .stage > div, .stage iframe, .stage video { position: absolute; inset: 0; width: 100%; height: 100%; }
+  /* Covers the YouTube frame so its own play button, title and logo can't be touched: a touch there
+     would start the video without a run, pause it, or open the YouTube app and send this page away. */
+  .stage .shield { z-index: 2; background: transparent; }
+  .stage .shield.off { display: none; }
   #tap { width: 100%; height: 34vh; min-height: 140px; margin-top: 12px; font-size: 32px; font-weight: 700; background: #1d4f8a; border-radius: 14px; touch-action: none; }
   #tap.flash { background: #5aa9ff; }
   .status { font-size: 13px; color: var(--muted); display: flex; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
@@ -159,14 +163,22 @@ function loadYtApi() {
 
 async function setupYoutube() {
   loadYtApi(); await YT_READY;
-  $('stage').innerHTML = '<div id="yt"></div>';
+  $('stage').innerHTML = '<div id="yt"></div><div class="shield" id="shield"></div>';
   await new Promise(res => {
     player = new YT.Player('yt', {
       videoId: state.youtubeId,
       playerVars: { playsinline: 1, controls: 0, disablekb: 1, rel: 0, fs: 0, iv_load_policy: 3, origin: location.origin },
       events: {
         onReady: res,
-        onStateChange: e => { diag('yt-state', { s: e.data }); if (e.data === YT.PlayerState.ENDED) finish(); },
+        onStateChange: e => {
+          diag('yt-state', { s: e.data });
+          if (e.data === YT.PlayerState.PLAYING) {
+            $('shield').classList.remove('off');   // back on once the fallback tap has started it
+            // Started from inside the frame (the fallback, or anything we did not foresee): still a run.
+            if (!running) { $('start').disabled = true; beginRun('iframe'); }
+          }
+          if (e.data === YT.PlayerState.ENDED) finish();
+        },
         onError: e => diag('yt-error', { code: e.data }),
       },
     });
@@ -202,20 +214,28 @@ function sampleLoop() {
 }
 
 // ---------- run ----------
-async function start() {
-  $('start').disabled = true;
+function beginRun(how) {
   runId = rid();
   taps = []; samples = []; lastV = -1; armed = false; tapSeq = 0; sent = 0; acked = 0; updateCounts();
   running = true;
-  runStartMsg = { type: 'run-start', runId, mode, how: 'pending' };
+  runStartMsg = { type: 'run-start', runId, mode, how };
   send(runStartMsg);
   requestWake();
+}
+
+async function start() {
+  $('start').disabled = true;
+  beginRun('pending');
   let how = 'unmuted';
   if (mode === 'yt') {
     player.unMute(); player.seekTo(0, true); player.playVideo();
     if (!(await waitPlaying(1500))) {
       player.mute(); player.playVideo(); how = 'muted';
-      if (!(await waitPlaying(1500))) { how = 'needs-tap'; showMsg('動画の上を直接タップして再生してください。'); }
+      if (!(await waitPlaying(1500))) {
+        how = 'needs-tap';
+        $('shield').classList.add('off');
+        showMsg('この端末では自動で再生できません。動画の中の再生ボタンを押してください。');
+      }
     }
   } else {
     video.currentTime = 0;

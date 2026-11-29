@@ -6,6 +6,8 @@ Successor to Referee Trainer. Requirements: see the Scoring Test requirements do
 
 Not a World Taekwondo product and not a measuring instrument. It is for practice: the answers it judges against are the marks the instructor made by hand, and a real match has a real jury. MIT licensed (see `LICENSE`) — take it, change it, use it for your own seminars.
 
+The installer also carries Cloudflare's `cloudflared` (for online mode), which is under the Apache License 2.0. Its licence is installed next to it as `cloudflared-LICENSE.txt`.
+
 ## Using video
 
 The clips are the instructor's own recordings, and choosing which footage to use is the instructor's call: have the right to use it, and make sure the people in it are content to appear. The app says as much on the screen where clips are added.

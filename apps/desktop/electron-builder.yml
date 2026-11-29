@@ -22,6 +22,8 @@ extraResources:
   # fetch-cloudflared.mjs, which the dist script runs first.
   - from: vendor/cloudflared.exe
     to: cloudflared.exe
+  - from: vendor/cloudflared-LICENSE.txt
+    to: cloudflared-LICENSE.txt
 
 npmRebuild: false
 

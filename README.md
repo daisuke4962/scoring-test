@@ -1,6 +1,6 @@
 # Scoring Test
 
-Seminar tool for taekwondo kyorugi judges: the instructor's PC sends short match clips to trainees' phones over the seminar router, trainees tap the points as they see them, and the PC records when they tapped relative to the clip.
+Seminar tool for taekwondo kyorugi judges: the instructor's PC sends short match clips to trainees' phones, trainees tap the points as they see them, and the PC records when they tapped relative to the clip. Phones join over the room's network, or from anywhere through an online link.
 
 Successor to Referee Trainer. Requirements: see the Scoring Test requirements document (draft 0.1).
 
@@ -12,7 +12,20 @@ The installer also carries Cloudflare's `cloudflared` (for online mode), which i
 
 The clips are the instructor's own recordings, and choosing which footage to use is the instructor's call: have the right to use it, and make sure the people in it are content to appear. The app says as much on the screen where clips are added.
 
-Clips never leave the room. They are served by the instructor's PC to the phones on the local network, and the app has no connection to any service that could receive them. The only thing it ever fetches from the internet is its own update, and it asks first.
+Where a clip goes depends on how the phones join.
+
+**In the room** (Wi-Fi router or Tethering), clips never leave it. The instructor's PC serves them to the phones on the local network, and nothing is uploaded anywhere.
+
+**Online**, phones play the clip from YouTube, never from the PC. The instructor uploads each clip to YouTube as **Unlisted** and pastes its link under "Make questions". Unlisted means the video is not listed or searchable, but **anyone who has the link can watch it**, and a trainee can pass it on. Choose footage with that in mind, and remove the video from YouTube when the seminar is over if it should not stay up. Upload the same file the marks were made on, without trimming, so the marks still fall at the same times.
+
+The online link itself carries only the trainee page and the messages: joining, presses and results. The PC's clips, the instructor page and the session records cannot be reached through it.
+
+What the app fetches from the internet:
+- its own update, and only after asking
+- in online mode, the connection to Cloudflare that makes the link
+- YouTube, on the phones only
+
+Online mode downloads nothing on the day: `cloudflared` comes with the installer.
 
 ## Status: Phase 1 (questions and judging)
 
@@ -41,9 +54,11 @@ Three more settings, on the Make questions tab, shape the questions rather than 
 
 ## Groups
 
-Twenty people go through in groups of four or five. **Next group** lets the phones go: each returns to its join screen saying the group is over, ready to hand to the next person, who types a name and taps Join once. That single tap is also the gesture that lets the clip play, so there is no second step to forget. The questions, the marks and the record all stay put; only the people change.
+In the room, twenty people go through in groups of four or five. **Next group** lets the phones go: each returns to its join screen saying the group is over, ready to hand to the next person, who types a name and taps Join once. That single tap is also the gesture that lets the clip play, so there is no second step to forget. The questions, the marks and the record all stay put; only the people change.
 
 Every play is stamped with its group, and the round count starts again for each group, so "group 3, round 2" reads as it happened. One session holds all four groups.
+
+Online there are no groups: everyone who joined plays each question at once.
 
 ## The session record
 
@@ -96,6 +111,8 @@ Testing note: two browser tabs on one machine share `localStorage`, so the secon
 | `apps/server` | Node server: static files, clip upload, WebSocket relay (`PORT` env, default 8787) |
 | `apps/web` | Vite + React. Two pages: `/trainee/` (phones) and `/instructor/` (PC) |
 | `data/videos` | Uploaded clips (ignored by git) |
+| `data/marks` | Each clip's marks and its YouTube link |
+| `apps/desktop/vendor` | `cloudflared.exe` and its licence, fetched by `fetch-cloudflared.mjs` (ignored by git) |
 
 ## Run
 
@@ -151,8 +168,21 @@ Pick how phones connect in the **Network** card on the instructor page. The choi
 |---|---|---|---|
 | Wi-Fi router (default) | Seminars with a router you control | 5 | Client isolation (プライバシーセパレーター) must be off. Venue Wi-Fi usually has it on. |
 | Tethering | Day-before-tournament sessions, no router | 4 | iPhone hotspots allow about 5 devices and the PC counts as one. Android hotspots usually allow more. |
+| Online | Trainees elsewhere, or a venue whose Wi-Fi blocks phones from the PC | everyone at once | Each clip needs its YouTube link. The link is a free service with no guarantee (see below). |
 
 If the PC is on an iPhone hotspot (address `172.20.10.x`) while Wi-Fi mode is selected, the page offers to switch.
+
+### Online
+
+Choosing **Online** starts Cloudflare's `cloudflared`, which ships with the installer, and opens a quick tunnel. After 5 to 20 seconds a link like `https://<four words>.trycloudflare.com/trainee/?s=<code>` appears with its QR code. Send the link to the trainees (LINE, email) or show the QR. They open it on a phone with nothing to install. The PC only needs an internet connection: no router settings, no account and no domain.
+
+- **Video.** Phones play each question's stretch from the clip's YouTube copy. They time every press by the video's own position, as they do with a file, so a slow connection does not change anyone's result. Measured on Android and on a PC: YouTube and the local file came out under 10 ms apart. A transparent cover sits over the YouTube player, so a trainee cannot pause it, seek it, or open the YouTube app by touching it. The cover lifts only when a phone will not start the video by itself and asks for a press on the play button.
+- **Who sees what.** Through the link only the trainee page answers. The instructor page, the clips and the records return 404, and an instructor connection from outside is refused. The instructor's list marks online trainees as "online".
+- **Play does not wait.** A phone still loading starts as soon as it can. Its result is judged against the video's own time like everyone else's. The Results card counts how many have finished.
+- **Dropped connections.** Phones check the connection every 3 seconds and reconnect by themselves. A press made while the connection was down is kept on the phone and sent once it is back; the bar shows how many are still unsent. The server counts each press once, however many times it arrives.
+- **The link changes** every time Online is turned on, and stops when the app closes or another mode is chosen.
+- **No guarantee.** Quick tunnels are offered by Cloudflare for testing and development, with no uptime promise. They allow 200 open connections at a time, and each phone keeps one open, so plan for well under 200 people (100 was measured fine). If the link will not open or drops, switch back to Wi-Fi router or Tethering: those need nothing from the internet.
+- **iPhone** has not been tried yet: whether it starts the video with sound, and the "press play" fallback.
 
 ## Languages
 
@@ -161,6 +191,8 @@ Both screens start in English and switch to Japanese from the selector at the to
 All text lives in `apps/web/src/i18n.ts`. To add a language, copy the `en` dictionary, translate it, and add it to `DICTS` and `LANG_NAMES`; the type checker lists any string you missed. Terminal output from the server stays in English.
 
 Clip file names keep their original characters in any script. Only characters a file system or URL cannot hold (`\ / : * ? " < > |` and control characters) are replaced with `_`. Phones scan the QR code (same Wi-Fi, router must allow device-to-device traffic). Windows will ask to allow Node through the firewall the first time.
+
+Running from source, online mode needs `cloudflared.exe` in `apps/desktop/vendor`. `node apps/desktop/fetch-cloudflared.mjs` puts it there (about 55 MB, a pinned version checked against its SHA-256), and `dist.cmd` runs it before every build. The `ST_CLOUDFLARED` environment variable points at another copy instead.
 
 Development with hot reload:
 

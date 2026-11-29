@@ -57,6 +57,11 @@ app.post('/api/youtube', localOnly, (req, res) => {
   writeFileSync(SETTINGS, JSON.stringify(settings, null, 2));
   res.json({ youtubeId: id });
 });
+// sendBeacon from a page that is going away (it cannot rely on the WebSocket any more).
+app.post('/api/diag', express.text({ type: '*/*', limit: '8kb' }), (req, res) => {
+  try { log({ type: 'diag-beacon', ...JSON.parse(req.body) }); } catch {}
+  res.status(204).end();
+});
 app.post('/api/reset', localOnly, (_req, res) => { runs.clear(); res.json({ ok: true }); });
 
 function parseYoutubeId(s) {
@@ -86,6 +91,7 @@ wss.on('connection', (ws, req) => {
       return;
     }
     if (info.bot) return;
+    if (msg.type === 'diag') { const { type, ...rest } = msg; log({ type: 'diag', client: info.id, ...rest }); return; }
     if (msg.type === 'run-start') {
       // A resent run-start after reconnecting must not wipe the taps already received.
       if (!runs.has(msg.runId)) runs.set(msg.runId, { runId: msg.runId, client: info.id, name: info.name, ua: info.ua, via: info.via, mode: msg.mode, how: msg.how, taps: [], tapIds: new Set(), samples: null, startedAt: Date.now() });

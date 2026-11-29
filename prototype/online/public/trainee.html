@@ -7,6 +7,8 @@
 <style>
   :root { color-scheme: dark; --bg: #111; --fg: #eee; --muted: #999; --accent: #2a8cff; --ok: #3c3; --warn: #e93; }
   * { box-sizing: border-box; }
+  /* No pull-to-refresh: a downward swipe while tapping must never reload the page. */
+  html, body { overscroll-behavior: none; }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
   main { max-width: 720px; margin: 0 auto; padding: 12px 16px 24px; }
   h1 { font-size: 18px; margin: 4px 0 12px; }
@@ -53,6 +55,7 @@
       <span>タップ <b id="taps">0</b> <b id="unsent" style="color:var(--warn)"></b></span>
       <span>再生位置 <b id="pos">-</b></span>
     </div>
+    <div class="status">診断: <b id="diag">-</b></div>
   </section>
 
   <section id="result" class="hidden">
@@ -118,6 +121,34 @@ function updateCounts() {
   $('unsent').textContent = pending.size ? `未送信 ${pending.size}` : '';
 }
 
+// ---------- diagnostics ----------
+// What the phone itself sees, sent to the server log: touches anywhere on the page vs on the button,
+// focus moving into the YouTube frame, the page going to the background or away, and errors.
+const dg = { doc: 0, btn: 0, touch: 0, cancel: 0 };
+const ytState = () => player?.getPlayerState?.() ?? null;
+const snapshot = () => ({
+  runId, pos: Math.round(getPos() * 100) / 100, yt: ytState(), muted: player?.isMuted?.() ?? null,
+  vis: document.visibilityState, focus: document.activeElement?.tagName ?? null, hasFocus: document.hasFocus(), ...dg,
+});
+const diag = (ev, extra = {}) => send({ type: 'diag', ev, ...snapshot(), ...extra });
+function beacon(ev, extra = {}) {
+  try { navigator.sendBeacon('/api/diag', JSON.stringify({ key: KEY, ev, ...snapshot(), ...extra })); } catch {}
+}
+document.addEventListener('pointerdown', () => dg.doc++, true);
+document.addEventListener('touchstart', () => dg.touch++, { capture: true, passive: true });
+document.addEventListener('pointercancel', () => dg.cancel++, true);
+document.addEventListener('visibilitychange', () => (document.visibilityState === 'hidden' ? beacon : diag)('visibility'));
+window.addEventListener('pagehide', e => beacon('pagehide', { persisted: e.persisted }));
+window.addEventListener('blur', () => diag('window-blur'));
+window.addEventListener('focus', () => diag('window-focus'));
+window.addEventListener('error', e => diag('error', { msg: String(e.message).slice(0, 200) }));
+window.addEventListener('unhandledrejection', e => diag('rejection', { msg: String(e.reason).slice(0, 200) }));
+setInterval(() => {
+  const s = snapshot();
+  $('diag').textContent = `画面 ${s.doc} / ボタン ${s.btn} / 中断 ${s.cancel} / フォーカス ${s.focus}${s.hasFocus ? '' : '(外)'} / YT ${s.yt ?? '-'}${s.muted ? ' 消音' : ''}`;
+  if (running) diag('tick');
+}, 1000);
+
 // ---------- players ----------
 // Both players expose the same three things: the reported position, whether it is playing, and start().
 const YT_READY = new Promise(res => { window.onYouTubeIframeAPIReady = res; });
@@ -133,7 +164,11 @@ async function setupYoutube() {
     player = new YT.Player('yt', {
       videoId: state.youtubeId,
       playerVars: { playsinline: 1, controls: 0, disablekb: 1, rel: 0, fs: 0, iv_load_policy: 3, origin: location.origin },
-      events: { onReady: res, onStateChange: e => { if (e.data === YT.PlayerState.ENDED) finish(); } },
+      events: {
+        onReady: res,
+        onStateChange: e => { diag('yt-state', { s: e.data }); if (e.data === YT.PlayerState.ENDED) finish(); },
+        onError: e => diag('yt-error', { code: e.data }),
+      },
     });
   });
 }
@@ -241,7 +276,7 @@ function showMsg(text) { const m = $('msg'); m.textContent = text; m.style.displ
 // ---------- wiring ----------
 async function choose(m) {
   localStorage.setItem('name', $('name').value);
-  send({ type: 'hello', name: $('name').value, ua: navigator.userAgent });
+  send({ type: 'hello', key: KEY, name: $('name').value, ua: navigator.userAgent, reconnect: true });
   mode = m;
   $('setup').classList.add('hidden'); $('result').classList.add('hidden'); $('test').classList.remove('hidden');
   $('msg').style.display = 'none';
@@ -263,7 +298,7 @@ async function choose(m) {
   $('again').onclick = () => { $('result').classList.add('hidden'); $('test').classList.remove('hidden'); $('start').disabled = false; $('msg').style.display = 'none'; };
   $('switch').onclick = () => { $('result').classList.add('hidden'); $('setup').classList.remove('hidden'); };
   const tap = $('tap');
-  tap.addEventListener('pointerdown', e => { e.preventDefault(); onTap(tap); });
+  tap.addEventListener('pointerdown', e => { e.preventDefault(); dg.btn++; onTap(tap); });
   rafId = requestAnimationFrame(sampleLoop);
 })();
 </script>

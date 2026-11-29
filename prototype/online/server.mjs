@@ -81,21 +81,27 @@ wss.on('connection', (ws, req) => {
     if (msg.type === 'ping') { ws.send(JSON.stringify({ type: 'pong', c: msg.c })); return; }
     if (msg.type === 'rtt') { info.rtt.push(msg.ms); if (info.rtt.length > 30) info.rtt.shift(); return; }
     if (msg.type === 'hello') {
-      Object.assign(info, { name: String(msg.name || '').slice(0, 40), ua: String(msg.ua || '').slice(0, 200), bot: Boolean(msg.bot) });
-      if (!info.bot) log({ type: 'hello', client: info.id, name: info.name, ua: info.ua, via: info.via });
+      Object.assign(info, { key: String(msg.key || ''), name: String(msg.name || '').slice(0, 40), ua: String(msg.ua || '').slice(0, 200), bot: Boolean(msg.bot) });
+      if (!info.bot) log({ type: 'hello', client: info.id, key: info.key, name: info.name, ua: info.ua, via: info.via, reconnect: Boolean(msg.reconnect) });
       return;
     }
     if (info.bot) return;
     if (msg.type === 'run-start') {
-      runs.set(msg.runId, { runId: msg.runId, client: info.id, name: info.name, ua: info.ua, via: info.via, mode: msg.mode, how: msg.how, taps: [], samples: null, startedAt: Date.now() });
+      // A resent run-start after reconnecting must not wipe the taps already received.
+      if (!runs.has(msg.runId)) runs.set(msg.runId, { runId: msg.runId, client: info.id, name: info.name, ua: info.ua, via: info.via, mode: msg.mode, how: msg.how, taps: [], tapIds: new Set(), samples: null, startedAt: Date.now() });
       log({ type: 'run-start', client: info.id, ...msg });
     } else if (msg.type === 'tap') {
+      // Every tap has an ID and is acknowledged. The phone resends unacknowledged taps after a
+      // reconnect, so the same tap may arrive twice; it only counts once.
       const run = runs.get(msg.runId);
-      if (run) run.taps.push({ raw: msg.raw, est: msg.est });
-      log({ type: 'tap', client: info.id, ...msg });
+      const dup = run ? run.tapIds.has(msg.id) : false;
+      if (run && !dup) { run.tapIds.add(msg.id); run.taps.push({ raw: msg.raw, est: msg.est }); }
+      ws.send(JSON.stringify({ type: 'ack', id: msg.id }));
+      log({ type: 'tap', client: info.id, dup, ...msg });
     } else if (msg.type === 'samples') {
       const run = runs.get(msg.runId);
       if (run) run.samples = msg.samples;
+      if (msg.id) ws.send(JSON.stringify({ type: 'ack', id: msg.id }));
       log({ type: 'samples', client: info.id, runId: msg.runId, n: msg.samples?.length });
       writeFileSync(join(OUT, `samples-${msg.runId}.json`), JSON.stringify(msg.samples));
     } else if (msg.type === 'note') {
@@ -104,7 +110,10 @@ wss.on('connection', (ws, req) => {
       log({ type: 'note', client: info.id, ...msg });
     }
   });
-  ws.on('close', () => clients.delete(ws));
+  ws.on('close', (code, reason) => {
+    clients.delete(ws);
+    if (!info.bot) log({ type: 'close', client: info.id, key: info.key, code, reason: String(reason || ''), openSec: Math.round((Date.now() - info.joinedAt) / 1000) });
+  });
 });
 
 function clientList() {
@@ -133,17 +142,32 @@ function matchTaps(times) {
  */
 function sampleStats(samples) {
   if (!samples || samples.length < 20) return null;
-  const playing = samples.filter(s => s[2]);   // [perfMs, raw, playing]
-  if (playing.length < 20) return null;
-  let hold = 0, holdStart = playing[0][0], last = playing[0][1], changes = 0;
-  for (const [p, v] of playing) {
-    if (v !== last) { hold = Math.max(hold, p - holdStart); holdStart = p; last = v; changes++; }
+  // Split into stretches of uninterrupted playback; a buffering stall (playing = 0) ends a stretch.
+  const segs = [];
+  let cur = [];
+  for (const s of samples) {   // [perfMs, raw, playing]
+    if (s[2]) cur.push(s); else if (cur.length) { segs.push(cur); cur = []; }
   }
-  const offsets = playing.map(([p, v]) => v * 1000 - p);
-  const med = median(offsets);
-  const dev = offsets.map(o => Math.abs(o - med)).sort((a, b) => a - b);
-  const durS = (playing.at(-1)[0] - playing[0][0]) / 1000;
-  return { holdMs: Math.round(hold), updatesPerSec: +(changes / durS).toFixed(1), spreadP95Ms: Math.round(dev[Math.floor(dev.length * 0.95)]) };
+  if (cur.length) segs.push(cur);
+  let hold = 0, changes = 0, durMs = 0;
+  const dev = [];
+  for (const seg of segs) {
+    if (seg.length < 10) continue;
+    let holdStart = seg[0][0], last = seg[0][1];
+    for (const [p, v] of seg) {
+      if (v !== last) { hold = Math.max(hold, p - holdStart); holdStart = p; last = v; changes++; }
+    }
+    durMs += seg.at(-1)[0] - seg[0][0];
+    const offsets = seg.map(([p, v]) => v * 1000 - p);
+    const med = median(offsets);
+    for (const o of offsets) dev.push(Math.abs(o - med));
+  }
+  if (!durMs) return null;
+  dev.sort((a, b) => a - b);
+  return {
+    holdMs: Math.round(hold), updatesPerSec: +(changes / (durMs / 1000)).toFixed(1),
+    spreadP95Ms: Math.round(dev[Math.floor(dev.length * 0.95)]), stalls: Math.max(0, segs.length - 1),
+  };
 }
 
 function stats(deltas) {

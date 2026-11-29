@@ -47,9 +47,10 @@
     <div class="row"><button id="start" class="primary">再生する</button><span id="modeLabel" class="status"></span></div>
     <button id="tap">光ったら押す</button>
     <div class="status">
-      <span>通信の往復 <b id="rtt">-</b></span>
+      <span>通信 <b id="conn">-</b></span>
+      <span>往復 <b id="rtt">-</b></span>
       <span>画面の固定 <b id="wake">-</b></span>
-      <span>タップ <b id="taps">0</b></span>
+      <span>タップ <b id="taps">0</b> <b id="unsent" style="color:var(--warn)"></b></span>
       <span>再生位置 <b id="pos">-</b></span>
     </div>
   </section>
@@ -65,21 +66,57 @@
 <script>
 const $ = id => document.getElementById(id);
 let state, ws, mode, player, video, runId = '', running = false, taps = [], samples = [];
-let lastV = -1, lastChange = 0, rafId = 0, wakeLock = null;
+let lastV = -1, lastChange = 0, rafId = 0, wakeLock = null, armed = false, tapSeq = 0;
 
 // ---------- connection ----------
+// A phone can lose its connection without noticing (the socket looks open but nothing gets through).
+// So: ping every 2 s, and if no answer for 6 s, drop the socket and open a new one. Taps and samples
+// carry an ID and stay in `pending` until the server acknowledges them; they are resent after reconnecting.
+const rid = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+const KEY = (() => { try { let k = localStorage.getItem('key'); if (!k) { k = rid(); localStorage.setItem('key', k); } return k; } catch { return rid(); } })();
+const pending = new Map();
+let lastPong = 0, everOpen = false, reconnects = 0, sent = 0, acked = 0, runStartMsg = null;
+
 function connect() {
+  if (ws) { ws.onopen = ws.onmessage = ws.onclose = null; try { ws.close(); } catch {} }
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  ws = new WebSocket(`${proto}://${location.host}/ws`);
-  ws.onopen = () => send({ type: 'hello', name: $('name').value, ua: navigator.userAgent });
-  ws.onmessage = e => {
-    const msg = JSON.parse(e.data);
-    if (msg.type === 'pong') { const ms = Math.round(performance.now() - msg.c); $('rtt').textContent = ms + ' ms'; send({ type: 'rtt', ms }); }
+  const sock = new WebSocket(`${proto}://${location.host}/ws`);
+  ws = sock;
+  setConn('接続中…');
+  sock.onopen = () => {
+    lastPong = performance.now();
+    sock.send(JSON.stringify({ type: 'hello', key: KEY, name: $('name').value, ua: navigator.userAgent, reconnect: everOpen }));
+    everOpen = true;
+    setConn('接続');
+    if (runStartMsg) sock.send(JSON.stringify(runStartMsg));
+    for (const m of pending.values()) sock.send(JSON.stringify(m));
   };
-  ws.onclose = () => { $('rtt').textContent = '切断。再接続中…'; setTimeout(connect, 1500); };
+  sock.onmessage = e => {
+    const msg = JSON.parse(e.data);
+    if (msg.type === 'pong') {
+      lastPong = performance.now();
+      const ms = Math.round(lastPong - msg.c); $('rtt').textContent = ms + ' ms'; send({ type: 'rtt', ms });
+    } else if (msg.type === 'ack') {
+      const m = pending.get(msg.id);
+      if (m) { pending.delete(msg.id); if (m.type === 'tap') acked++; updateCounts(); }
+    }
+  };
+  sock.onclose = () => { if (ws !== sock) return; reconnects++; setConn('切断。再接続中…'); setTimeout(connect, 1000); };
 }
 const send = m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
-setInterval(() => send({ type: 'ping', c: performance.now() }), 2000);
+const sendReliable = m => { pending.set(m.id, m); send(m); updateCounts(); };
+setInterval(() => {
+  send({ type: 'ping', c: performance.now() });
+  if (ws && ws.readyState === 1 && performance.now() - lastPong > 6000) { reconnects++; setConn('応答なし。再接続中…'); connect(); }
+}, 2000);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && ws && performance.now() - lastPong > 3000) { reconnects++; connect(); }
+});
+function setConn(text) { $('conn').textContent = text + (reconnects ? `（再接続 ${reconnects} 回）` : ''); }
+function updateCounts() {
+  $('taps').textContent = `${sent} / 届いた ${acked}`;
+  $('unsent').textContent = pending.size ? `未送信 ${pending.size}` : '';
+}
 
 // ---------- players ----------
 // Both players expose the same three things: the reported position, whether it is playing, and start().
@@ -121,19 +158,22 @@ function readTime() {
 
 function sampleLoop() {
   const r = readTime();
-  if (running) samples.push([Math.round(r.now * 10) / 10, Math.round(r.raw * 1000) / 1000, r.playing ? 1 : 0]);
+  // Until the seek back to 0 has taken effect, the player still reports the old position.
+  if (running && !armed && r.raw < 1) armed = true;
+  if (running && armed) samples.push([Math.round(r.now * 10) / 10, Math.round(r.raw * 1000) / 1000, r.playing ? 1 : 0]);
   $('pos').textContent = r.raw.toFixed(2) + ' s';
-  if (running && r.raw > 59.5) finish();
+  if (running && armed && r.raw > 59.5) finish();
   rafId = requestAnimationFrame(sampleLoop);
 }
 
 // ---------- run ----------
 async function start() {
   $('start').disabled = true;
-  runId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
-  taps = []; samples = []; lastV = -1; $('taps').textContent = '0';
+  runId = rid();
+  taps = []; samples = []; lastV = -1; armed = false; tapSeq = 0; sent = 0; acked = 0; updateCounts();
   running = true;
-  send({ type: 'run-start', runId, mode, how: 'pending' });
+  runStartMsg = { type: 'run-start', runId, mode, how: 'pending' };
+  send(runStartMsg);
   requestWake();
   let how = 'unmuted';
   if (mode === 'yt') {
@@ -152,7 +192,7 @@ async function start() {
 function waitPlaying(ms) {
   return new Promise(res => {
     const t0 = performance.now();
-    const tick = () => isPlaying() ? res(true) : performance.now() - t0 > ms ? res(false) : setTimeout(tick, 100);
+    const tick = () => isPlaying() && getPos() < 3 ? res(true) : performance.now() - t0 > ms ? res(false) : setTimeout(tick, 100);
     tick();
   });
 }
@@ -161,15 +201,15 @@ function onTap(el) {
   if (!running) return;
   const r = readTime();
   taps.push(r.est);
-  send({ type: 'tap', runId, raw: r.raw, est: r.est, playing: r.playing });
-  $('taps').textContent = String(taps.length);
+  sent++;
+  sendReliable({ type: 'tap', id: `${runId}:${++tapSeq}`, runId, raw: r.raw, est: r.est, playing: r.playing });
   el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 110);
 }
 
 function finish() {
   if (!running) return;
   running = false;
-  send({ type: 'samples', runId, samples });
+  sendReliable({ type: 'samples', id: `${runId}:samples`, runId, samples });
   if (mode === 'yt') player.pauseVideo(); else video.pause();
   releaseWake();
   showResult();

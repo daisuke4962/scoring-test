@@ -83,7 +83,7 @@ async function refresh() {
       <td>${r.raw.hits ?? 0}/${r.marks}</td>
       <td>${cell(r.raw.meanMs)}</td><td>${cell(r.raw.sdMs)}</td>
       <td>${cell(r.est.meanMs)}</td><td>${cell(r.est.sdMs)}</td>
-      <td>${r.position ? r.position.updatesPerSec + '/s' : '—'}</td><td>${r.position ? r.position.holdMs + ' ms' : '—'}</td>
+      <td>${r.position ? r.position.updatesPerSec + '/s' : '—'}</td><td>${r.position ? r.position.holdMs + ' ms' + (r.position.stalls ? `（途中停止 ${r.position.stalls}）` : '') : '—'}</td>
       <td class="l">${r.est.deltas.map(cell).join(' ')}</td></tr>`).join('');
 }
 $('saveYt').onclick = async () => {

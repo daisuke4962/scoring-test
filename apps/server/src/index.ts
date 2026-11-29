@@ -12,10 +12,11 @@ import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import { createSocket } from 'node:dgram';
 import { safeFileName, withSuffix } from './filename.ts';
+import { Tunnel, viaTunnel, type TunnelStatus } from './tunnel.ts';
 import {
-  DEFAULT_SETTINGS, PROTOCOL_VERSION, judge, normalize,
+  DEFAULT_SETTINGS, PROTOCOL_VERSION, judge, normalize, parseYoutubeId,
   type Attempt, type ClientMessage, type JoinAddress, type JudgeSettings, type Mark, type Question,
-  type ResultMessage, type ServerMessage, type Tap, type TapValue, type TraineeInfo, type VideoInfo,
+  type ResultMessage, type ServerMessage, type Tap, type TapValue, type TraineeInfo, type TunnelInfo, type VideoInfo,
 } from '@scoring-test/shared';
 
 const PORT = Number(process.env.PORT || 8787);
@@ -36,6 +37,8 @@ const SETTINGS_FILE = join(DATA_DIR, 'settings.json');
 const APP_VERSION = process.env.ST_APP_VERSION
   || readJson<{ version?: string }>(join(ROOT, 'apps', 'desktop', 'package.json'), {}).version
   || 'dev';
+// The tunnel program. The installer carries it; run from source, it is expected in apps/desktop/vendor.
+const CLOUDFLARED = process.env.ST_CLOUDFLARED || join(ROOT, 'apps', 'desktop', 'vendor', 'cloudflared.exe');
 for (const dir of [VIDEO_DIR, MARKS_DIR, SESSION_DIR]) mkdirSync(dir, { recursive: true });
 
 // A 4-digit session code: phones must present it to join.
@@ -73,22 +76,27 @@ function cleanMarks(raw: unknown): Mark[] {
   });
 }
 
-interface MarksFile { duration: number | null; marks: Mark[] }
+// The clip's YouTube copy lives with its marks, so it travels with them if the data folder moves.
+interface MarksFile { duration: number | null; marks: Mark[]; youtube?: string | null }
 const isVideo = (id: unknown): id is string => typeof id === 'string' && listVideos().some(v => v.id === id);
 // Only ever called with the name of a clip that exists, so it cannot point outside MARKS_DIR.
 const marksPath = (videoId: string) => join(MARKS_DIR, videoId + '.json');
 function readMarks(videoId: string): MarksFile {
   const f = readJson<Partial<MarksFile>>(marksPath(videoId), {});
   const duration = typeof f.duration === 'number' && Number.isFinite(f.duration) ? f.duration : null;
-  return { duration, marks: cleanMarks(f.marks) };
+  const youtube = typeof f.youtube === 'string' && parseYoutubeId(f.youtube) ? f.youtube : null;
+  return { duration, marks: cleanMarks(f.marks), youtube };
 }
 
 // ---------- session state ----------
 interface TraineeConn extends TraineeInfo { ws: WebSocket | null }
+// Online mode: the tunnel is open and phones may join from anywhere. Off at every start.
+let online = false;
 const trainees = new Map<string, TraineeConn>();
 const instructors = new Set<WebSocket>();
 let current: Question | null = null;                // the question the phones have loaded
 const tapsBy = new Map<string, Tap[]>();            // each phone's presses for `current`
+const tapIdsBy = new Map<string, Set<string>>();    // which of those presses have arrived, by id
 const results = new Map<string, ResultMessage>();   // each phone's result for `current`, once judged
 const attempts: Attempt[] = [];                     // every play of this session, in order
 let currentAttempt: Attempt | null = null;
@@ -110,7 +118,10 @@ function saveSession() {
 function listVideos(): VideoInfo[] {
   return readdirSync(VIDEO_DIR)
     .filter(f => ['.mp4', '.m4v', '.mov', '.webm'].includes(extname(f).toLowerCase()))
-    .map(f => ({ id: f, url: '/videos/' + encodeURIComponent(f), name: f, size: statSync(join(VIDEO_DIR, f)).size }))
+    .map(f => ({
+      id: f, url: '/videos/' + encodeURIComponent(f), name: f, size: statSync(join(VIDEO_DIR, f)).size,
+      youtubeId: readMarks(f).youtube ?? null,
+    }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -161,6 +172,7 @@ function send(ws: WebSocket, msg: ServerMessage) {
 }
 function broadcastInstructors(msg: ServerMessage) { for (const ws of instructors) send(ws, msg); }
 function broadcastTrainees(msg: ServerMessage) { for (const t of trainees.values()) if (t.ws) send(t.ws, msg); }
+function clearPresses() { tapsBy.clear(); tapIdsBy.clear(); results.clear(); }
 function publicTrainees(): TraineeInfo[] {
   return [...trainees.values()].map(({ ws, ...t }) => t);
 }
@@ -174,14 +186,55 @@ async function joinAddresses(): Promise<JoinAddress[]> {
   }));
 }
 
+// ---------- online link ----------
+let tunnelQr: { url: string; qr: string } | null = null;
+async function tunnelInfo(): Promise<TunnelInfo> {
+  const s = tunnel.status;
+  const url = s.url ? `${s.url}/trainee/?s=${SESSION}` : null;
+  if (url && tunnelQr?.url !== url) tunnelQr = { url, qr: await QRCode.toDataURL(url, { margin: 1, width: 640 }) };
+  return { state: s.state, url, qr: url && tunnelQr ? tunnelQr.qr : null, error: s.error };
+}
+const tunnel = new Tunnel(CLOUDFLARED, PORT, (s: TunnelStatus) => {
+  console.log(`online link: ${s.state}${s.url ? ' ' + s.url : ''}${s.error ? ' (' + s.error + ')' : ''}`);
+  for (const ws of instructors) sendInfo(ws);
+});
+/** Turning online on again after a failure is how the instructor says "try again". */
+function setOnline(on: boolean) {
+  online = on;
+  if (on) { if (tunnel.status.state === 'error') tunnel.stop(); tunnel.start(); } else tunnel.stop();
+  for (const ws of instructors) sendInfo(ws);
+}
+// The tunnel is a separate program: it must never outlive this one. The desktop shell calls this on
+// quit, and the exit handler covers a server run from the terminal.
+const shutdown = () => tunnel.stop();
+(globalThis as { __stShutdown?: () => void }).__stShutdown = shutdown;
+process.on('exit', shutdown);
+for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => { shutdown(); process.exit(0); });
+
 async function sendInfo(ws: WebSocket) {
-  send(ws, { type: 'info', session: SESSION, appVersion: APP_VERSION, addresses: await joinAddresses(), videos: listVideos(), settings, current, group });
+  send(ws, {
+    type: 'info', session: SESSION, appVersion: APP_VERSION, addresses: await joinAddresses(), videos: listVideos(),
+    settings, current, group, online, tunnel: await tunnelInfo(),
+  });
 }
 
-/** What phones get for a question: the clip and where to play it, but not the marks. */
-function loadMessage(q: Question): ServerMessage | null {
+/**
+ * What a phone gets for a question: the clip and where to play it, but not the marks.
+ * A phone that came in through the online link cannot fetch the file (the tunnel never carries
+ * video), so it is told the clip's YouTube copy instead, or null when there is none.
+ */
+function loadMessage(q: Question, remote: boolean): ServerMessage | null {
   const video = listVideos().find(v => v.id === q.videoId);
-  return video ? { type: 'load', video, question: { id: q.id, start: q.start, end: q.end }, tolerance: settings.tolerance } : null;
+  if (!video) return null;
+  const question = { id: q.id, start: q.start, end: q.end };
+  return remote
+    ? { type: 'load', video, question, tolerance: settings.tolerance, youtube: video.youtubeId }
+    : { type: 'load', video, question, tolerance: settings.tolerance };
+}
+function sendLoad(t: TraineeConn) {
+  if (!current || !t.ws) return;
+  const load = loadMessage(current, t.remote);
+  if (load) send(t.ws, load);
 }
 
 function cleanQuestion(q: Question | undefined): Question | null {
@@ -226,6 +279,15 @@ const TAP_VALUES: TapValue[] = [1, 2, 3, 'gj', 'undo'];
 
 // ---------- http ----------
 const app = express();
+
+// Through the online link only the trainee page may be reached: never the clips (Cloudflare's terms
+// do not allow serving video through a free tunnel, and the clips are the instructor's), never the
+// instructor's page, and never the upload.
+const REMOTE_OK = /^\/(trainee(\/.*)?|assets\/.*|api\/health|favicon\.ico)$/;
+app.use((req, res, next) => {
+  if (viaTunnel(req.headers) && !REMOTE_OK.test(req.path)) { res.status(404).end(); return; }
+  next();
+});
 app.use('/videos', express.static(VIDEO_DIR, { acceptRanges: true }));
 
 // Upload a clip: raw body, file name in the query string.
@@ -253,9 +315,10 @@ if (existsSync(WEB_DIST)) {
 const server = createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 
-wss.on('connection', ws => {
+wss.on('connection', (ws, req) => {
   let role: 'instructor' | 'trainee' | null = null;
   let traineeId: string | null = null;
+  const remote = viaTunnel(req.headers);
 
   ws.on('message', raw => {
     let msg: ClientMessage;
@@ -265,8 +328,11 @@ wss.on('connection', ws => {
   });
 
   function handle(msg: ClientMessage) {
+    if (msg.type === 'ping') { send(ws, { type: 'pong' }); return; }
     if (msg.type === 'hello') {
       if (msg.version !== PROTOCOL_VERSION) { send(ws, { type: 'error', code: 'version' }); ws.close(); return; }
+      // The instructor's controls are for this PC and the room, never for the online link.
+      if (msg.role === 'instructor' && remote) { ws.close(); return; }
       if (msg.role === 'instructor') {
         role = 'instructor'; instructors.add(ws);
         // The session so far follows the info, so a reloaded page can look back over it.
@@ -283,15 +349,14 @@ wss.on('connection', ws => {
       // A reloaded page has lost its media unlock, so it is not ready until it says so again.
       // A page that only lost the connection sends "ready" itself as soon as it is back.
       const t: TraineeConn = existing
-        ? { ...existing, ws, connected: true, ready: false, name: msg.name || existing.name }
-        : { id, name: msg.name || 'Trainee', connected: true, ready: false, loadedVideo: null, ws };
+        ? { ...existing, ws, connected: true, ready: false, name: msg.name || existing.name, remote }
+        : { id, name: msg.name || 'Trainee', connected: true, ready: false, loadedVideo: null, remote, ws };
       trainees.set(id, t);
       send(ws, { type: 'welcome', traineeId: id, session: SESSION });
       pushTrainees();
       // A phone that joins late, or comes back after a reload, picks up the question in progress.
       if (current) {
-        const load = loadMessage(current);
-        if (load) send(ws, load);
+        sendLoad(t);
         const done = results.get(id);
         if (done) send(ws, done);
       }
@@ -310,9 +375,16 @@ wss.on('connection', ws => {
           broadcastInstructors({ type: 'error', code: 'loadError', name: tr.name });
           break;
         case 'tap': {
+          // Acknowledged whatever happens to it, so the phone stops resending it.
+          const tapId = typeof msg.id === 'string' ? msg.id.slice(0, 64) : '';
+          if (tapId) send(ws, { type: 'ack', id: tapId });
           // Presses for another question, or after this phone's result is out, do not count.
           if (!current || msg.questionId !== current.id || results.has(id)) break;
           if ((msg.side !== 'chung' && msg.side !== 'hong') || !TAP_VALUES.includes(msg.value) || !Number.isFinite(msg.videoTime)) break;
+          // A press resent after a reconnect counts once.
+          const seen = tapIdsBy.get(id) ?? new Set<string>();
+          if (tapId && seen.has(tapId)) break;
+          if (tapId) { seen.add(tapId); tapIdsBy.set(id, seen); }
           const list = tapsBy.get(id) ?? [];
           list.push({ side: msg.side, value: msg.value, t: msg.videoTime });
           tapsBy.set(id, list);
@@ -330,16 +402,32 @@ wss.on('connection', ws => {
 
     if (role === 'instructor') {
       switch (msg.type) {
-        case 'getMarks':
-          if (isVideo(msg.videoId)) send(ws, { type: 'marks', videoId: msg.videoId, ...readMarks(msg.videoId) });
+        case 'setOnline': setOnline(Boolean(msg.on)); break;
+        case 'setYoutube': {
+          if (!isVideo(msg.videoId)) break;
+          const link = String(msg.link ?? '').trim();
+          const youtube = link ? parseYoutubeId(link) : '';
+          if (link && !youtube) { send(ws, { type: 'error', code: 'badYoutube' }); break; }
+          const f = readMarks(msg.videoId);
+          writeFileSync(marksPath(msg.videoId), JSON.stringify({ ...f, youtube: youtube || null }, null, 2));
+          for (const i of instructors) sendInfo(i);
           break;
+        }
+        case 'getMarks': {
+          if (!isVideo(msg.videoId)) break;
+          const { duration, marks } = readMarks(msg.videoId);
+          send(ws, { type: 'marks', videoId: msg.videoId, duration, marks });
+          break;
+        }
         case 'saveMarks': {
           if (!isVideo(msg.videoId)) break;
           const duration = typeof msg.duration === 'number' && Number.isFinite(msg.duration) ? msg.duration : null;
-          const file: MarksFile = { duration, marks: cleanMarks(msg.marks) };
+          const marks = cleanMarks(msg.marks);
+          // The YouTube link is kept: it belongs to the clip, not to this pass of marking.
+          const file: MarksFile = { duration, marks, youtube: readMarks(msg.videoId).youtube ?? null };
           writeFileSync(marksPath(msg.videoId), JSON.stringify(file, null, 2));
           // Other instructor windows follow along; the one that saved already has these marks.
-          for (const other of instructors) if (other !== ws) send(other, { type: 'marks', videoId: msg.videoId, ...file });
+          for (const other of instructors) if (other !== ws) send(other, { type: 'marks', videoId: msg.videoId, duration, marks });
           break;
         }
         case 'saveSettings':
@@ -349,19 +437,18 @@ wss.on('connection', ws => {
           break;
         case 'load': {
           const q = cleanQuestion(msg.question);
-          const load = q && loadMessage(q);
-          if (!q || !load) break;
-          current = q; tapsBy.clear(); results.clear();
+          if (!q || !loadMessage(q, false)) break;
+          current = q; clearPresses();
           for (const t of trainees.values()) t.loadedVideo = null;
           pushTrainees();
-          broadcastTrainees(load);
+          for (const t of trainees.values()) sendLoad(t);
           console.log(`sent ${q.id} to phones (${q.videoId} ${q.start.toFixed(1)}-${q.end.toFixed(1)} s, ${q.marks.length} marks)`);
           break;
         }
         case 'play': {
           if (!current || msg.questionId !== current.id) break;
           // A replay starts the question over: presses start again, and it is recorded as a new round.
-          tapsBy.clear(); results.clear();
+          clearPresses();
           const attempt = startAttempt(current);
           broadcastTrainees({ type: 'play', questionId: current.id });
           console.log(`play ${current.id} (round ${attempt.round})`);
@@ -372,7 +459,7 @@ wss.on('connection', ws => {
           // The phones go back to the join screen, so the next few people can pick them up.
           const released = trainees.size;
           broadcastTrainees({ type: 'released' });
-          trainees.clear(); tapsBy.clear(); results.clear();
+          trainees.clear(); clearPresses();
           currentAttempt = null;
           group++;
           pushTrainees();

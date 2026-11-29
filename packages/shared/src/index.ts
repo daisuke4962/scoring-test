@@ -1,9 +1,10 @@
 // Shared between the instructor server and the web clients: the wire protocol and judging.
 import type { JudgeResult, JudgeSettings, Mark, Question } from './judge.ts';
 
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 export * from './judge.ts';
+export * from './youtube.ts';
 
 export type Side = 'chung' | 'hong';
 export type TapValue = 1 | 2 | 3 | 'gj' | 'undo';
@@ -14,6 +15,7 @@ export interface TraineeInfo {
   connected: boolean;
   ready: boolean;          // tapped "Ready" (unlocks media playback on iOS)
   loadedVideo: string | null;
+  remote: boolean;         // joined through the online link rather than the room's network
 }
 
 export interface TapRecord {
@@ -32,6 +34,18 @@ export interface VideoInfo {
   url: string;             // path on this server, e.g. /videos/abc.mp4
   name: string;
   size: number;
+  youtubeId: string | null;   // its unlisted YouTube copy, which online mode plays instead
+}
+
+/**
+ * The online link: a Cloudflare quick tunnel to this PC. Its address changes every time it opens.
+ * `error` is a short code: 'missing' (no cloudflared), 'exited', 'timeout' or 'spawn'.
+ */
+export interface TunnelInfo {
+  state: 'off' | 'starting' | 'up' | 'error';
+  url: string | null;      // the join link through the tunnel, with the session code
+  qr: string | null;       // data: URL of the QR code for `url`
+  error: string | null;
 }
 
 /** One address phones could use to reach this server. */
@@ -84,9 +98,14 @@ export type ClientMessage =
   | { type: 'ready' }
   | { type: 'loaded'; videoId: string }
   | { type: 'loadError'; videoId: string; message: string }
-  | { type: 'tap'; questionId: string; side: Side; value: TapValue; videoTime: number; wallTime: number }
+  // `id` makes a press safe to send again after a reconnect: the server counts each id once and
+  // acknowledges it, and the phone keeps resending until it has that acknowledgement.
+  | { type: 'tap'; id: string; questionId: string; side: Side; value: TapValue; videoTime: number; wallTime: number }
   | { type: 'ended'; questionId: string }
+  | { type: 'ping' }         // any role: keeps a quiet connection honest (see ws.ts)
   // instructor only
+  | { type: 'setOnline'; on: boolean }
+  | { type: 'setYoutube'; videoId: string; link: string }   // '' removes the link
   | { type: 'getMarks'; videoId: string }
   | { type: 'saveMarks'; videoId: string; duration: number | null; marks: Mark[] }
   | { type: 'saveSettings'; settings: JudgeSettings }
@@ -96,19 +115,23 @@ export type ClientMessage =
   | { type: 'nextGroup' };
 
 /** Problems the server reports. Clients turn the code into text in the viewer's language. */
-export type ErrorCode = 'version' | 'session' | 'loadError';
+export type ErrorCode = 'version' | 'session' | 'loadError' | 'badYoutube';
 
 /** Messages the server sends to clients. */
 export type ServerMessage =
   | { type: 'welcome'; traineeId: string; session: string }
   | { type: 'error'; code: ErrorCode; name?: string }
-  | { type: 'load'; video: VideoInfo; question: QuestionCue; tolerance: number }
+  // `youtube` is there only for a phone that joined through the online link: the ID to play
+  // instead of the file, or null when this clip has no YouTube copy and cannot be played there.
+  | { type: 'load'; video: VideoInfo; question: QuestionCue; tolerance: number; youtube?: string | null }
+  | { type: 'pong' }
+  | { type: 'ack'; id: string }
   | { type: 'play'; questionId: string }
   | { type: 'stop' }
   | { type: 'released' }     // this group is done; the phone goes back to the join screen
   | ResultMessage
   // instructor only
-  | { type: 'info'; session: string; appVersion: string; addresses: JoinAddress[]; videos: VideoInfo[]; settings: JudgeSettings; current: Question | null; group: number }
+  | { type: 'info'; session: string; appVersion: string; addresses: JoinAddress[]; videos: VideoInfo[]; settings: JudgeSettings; current: Question | null; group: number; online: boolean; tunnel: TunnelInfo }
   | { type: 'marks'; videoId: string; duration: number | null; marks: Mark[] }
   | { type: 'trainees'; list: TraineeInfo[] }
   | { type: 'tap'; tap: TapRecord }

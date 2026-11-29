@@ -14,6 +14,8 @@ const LOG_FILE = join(app.getPath('userData'), 'logs', 'app.log');
 // Packaged, the web files sit beside the program, outside the archive, so express can serve them.
 const WEB_DIST = app.isPackaged ? join(process.resourcesPath, 'web') : join(__dirname, '..', 'web');
 const HOME = `http://localhost:${PORT}/instructor/`;
+// The program behind the online link, shipped beside the app (see electron-builder.yml).
+const CLOUDFLARED = app.isPackaged ? join(process.resourcesPath, 'cloudflared.exe') : join(__dirname, '..', 'vendor', 'cloudflared.exe');
 // Where the source, the releases and anything anyone wants to change all live.
 const PROJECT_URL = 'https://github.com/daisuke4962/scoring-test';
 
@@ -239,6 +241,7 @@ async function main() {
   process.env.ST_DATA_DIR = DATA_DIR;
   process.env.ST_WEB_DIST = WEB_DIST;
   process.env.ST_APP_VERSION = app.getVersion();
+  process.env.ST_CLOUDFLARED = CLOUDFLARED;
   // It hands a startup failure back here, rather than ending the process without a word.
   (globalThis as { __stFatal?: (e: Error) => void }).__stFatal = fatal;
 
@@ -273,5 +276,7 @@ if (!app.requestSingleInstanceLock()) {
     if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
   });
   app.on('window-all-closed', () => app.quit());
+  // The online link is a separate program. Closing the app must close the link too.
+  app.on('will-quit', () => { (globalThis as { __stShutdown?: () => void }).__stShutdown?.(); });
   main();
 }

@@ -35,7 +35,7 @@ function App() {
     sock.on(msg => {
       switch (msg.type) {
         case 'info':
-          setInfo({ session: msg.session, appVersion: msg.appVersion, addresses: msg.addresses, videos: msg.videos, settings: msg.settings, current: msg.current, group: msg.group });
+          setInfo({ session: msg.session, appVersion: msg.appVersion, addresses: msg.addresses, videos: msg.videos, settings: msg.settings, current: msg.current, group: msg.group, online: msg.online, tunnel: msg.tunnel });
           setCurrent(msg.current);
           setSelected(s => s || msg.videos[0]?.id || '');
           break;
@@ -82,6 +82,8 @@ function App() {
   const play = useCallback((questionId: string) => { setTaps([]); send({ type: 'play', questionId }); }, [send]);
   const stop = useCallback(() => send({ type: 'stop' }), [send]);
   const nextGroup = useCallback(() => send({ type: 'nextGroup' }), [send]);
+  const setOnline = useCallback((on: boolean) => send({ type: 'setOnline', on }), [send]);
+  const setYoutube = useCallback((videoId: string, link: string) => send({ type: 'setYoutube', videoId, link }), [send]);
 
   function setTab(next: Tab) {
     setTabState(next);
@@ -125,13 +127,13 @@ function App() {
         <Author
           t={t} videos={info.videos} selected={selected} onSelect={setSelected} entry={marks[selected]}
           saveMarks={saveMarks} commitMarks={commitMarks} settings={info.settings} saveSettings={saveSettings}
-          upload={upload} uploading={uploading}
+          upload={upload} uploading={uploading} setYoutube={setYoutube}
         />
       ) : (
         <Run
           t={t} info={info} trainees={trainees} taps={taps} selected={selected} onSelect={setSelected}
           entry={marks[selected]} settings={info.settings} saveSettings={saveSettings}
-          marks={marks} current={current} attempts={attempts} loadQuestion={loadQuestion} play={play} stop={stop} nextGroup={nextGroup}
+          marks={marks} current={current} attempts={attempts} loadQuestion={loadQuestion} play={play} stop={stop} nextGroup={nextGroup} setOnline={setOnline}
         />
       )}
     </div>

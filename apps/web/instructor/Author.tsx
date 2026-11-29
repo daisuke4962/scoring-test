@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { buildQuestionSet, normalize, type JudgeSettings, type Mark, type Side, type Tap, type TapValue, type VideoInfo } from '@scoring-test/shared';
+import { buildQuestionSet, normalize, parseYoutubeId, type JudgeSettings, type Mark, type Side, type Tap, type TapValue, type VideoInfo } from '@scoring-test/shared';
 import { fmt, sideLabel, type Dict } from '../src/i18n';
 import { TapPanel, flash } from '../src/TapPanel';
 import { clock } from '../src/format';
@@ -33,6 +33,7 @@ interface Props {
   saveSettings: (s: JudgeSettings) => void;
   upload: (file: File) => void;
   uploading: boolean;
+  setYoutube: (videoId: string, link: string) => void;
 }
 
 /**
@@ -40,7 +41,7 @@ interface Props {
  * through the same rules as the phones (a quick second 2 or 3 is a turning kick, Undo takes back
  * the last press on that side). Editing the list, or leaving the clip, keeps the pass for good.
  */
-export function Author({ t, videos, selected, onSelect, entry, saveMarks, commitMarks, settings, saveSettings, upload, uploading }: Props) {
+export function Author({ t, videos, selected, onSelect, entry, saveMarks, commitMarks, settings, saveSettings, upload, uploading, setYoutube }: Props) {
   const video = videos.find(v => v.id === selected) ?? null;
   const playerRef = useRef<HTMLVideoElement>(null);
   const [duration, setDuration] = useState<number | null>(null);
@@ -160,6 +161,7 @@ export function Author({ t, videos, selected, onSelect, entry, saveMarks, commit
             {videos.map(v => <option key={v.id} value={v.id}>{v.name} ({(v.size / 1e6).toFixed(1)} MB)</option>)}
           </select>
           <div className="status">{t.clipNotice}</div>
+          {video && <YoutubeLink key={video.id} t={t} video={video} setYoutube={setYoutube} />}
         </div>
         <div className="card">
           <h2>{t.questions} · {questions.length}</h2>
@@ -261,5 +263,26 @@ export function Author({ t, videos, selected, onSelect, entry, saveMarks, commit
         </div>
       </div>
     </>
+  );
+}
+
+/** The clip's unlisted YouTube copy, which phones that joined online play instead of the file. */
+function YoutubeLink({ t, video, setYoutube }: { t: Dict; video: VideoInfo; setYoutube: (videoId: string, link: string) => void }) {
+  const [text, setText] = useState('');
+  const id = parseYoutubeId(text);
+  const save = () => { if (id) { setYoutube(video.id, text); setText(''); } };
+  return (
+    <div className="yt-link">
+      <h2>{t.youtube}</h2>
+      <div className="status">{video.youtubeId ? fmt(t.youtubeSet, { id: video.youtubeId }) : t.youtubeNone}</div>
+      <div className="row">
+        <input className="field" style={{ flex: 1, minWidth: 0 }} placeholder="https://youtu.be/…" value={text}
+          onChange={e => setText(e.target.value)} onKeyDown={e => e.key === 'Enter' && save()} />
+        <button className="btn" disabled={!id} onClick={save}>{t.youtubeSave}</button>
+      </div>
+      {text.trim() && !id && <div className="msg err">{t.errYoutube}</div>}
+      {video.youtubeId && <button className="btn" style={{ alignSelf: 'flex-start', height: 32, fontSize: 13 }} onClick={() => setYoutube(video.id, '')}>{t.youtubeRemove}</button>}
+      <div className="status">{t.youtubeHelp}</div>
+    </div>
   );
 }

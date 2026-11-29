@@ -18,6 +18,7 @@ const en = {
   errVersion: 'This page is out of date. Reload it.',
   errSession: 'Wrong session code. Scan the QR code again.',
   errLoad: '{name}: this clip cannot be played on that phone.',
+  errYoutube: 'That is not a YouTube link.',
 
   // instructor: shell
   tabsLabel: 'Mode',
@@ -27,7 +28,7 @@ const en = {
   upload: 'Add a clip',
   uploading: 'Uploading…',
   uploadFailed: 'Upload failed: {msg}',
-  clipNotice: 'Which footage to use is yours to judge: have the right to use it, and make sure the people in it are content to appear. Clips stay between this PC and the phones in the room, and are never uploaded to the internet.',
+  clipNotice: 'Which footage to use is yours to judge: have the right to use it, and make sure the people in it are content to appear. In the room, clips stay between this PC and the phones and are never uploaded. Online mode plays the clip\'s unlisted YouTube copy instead, which anyone with that link can watch.',
 
   // instructor: make questions
   markTitle: 'Mark the scoring',
@@ -74,6 +75,30 @@ const en = {
     'An iPhone hotspot takes about 5 devices including this PC, so groups of 4.',
     'Keep the phone charging. Some travel SIMs and eSIMs block tethering, so check before you go abroad.',
   ],
+  netOnline: 'Online',
+  stepsOnline: [
+    'Upload each clip to YouTube as Unlisted and paste its link under "Make questions". Online, phones play the YouTube copy; the file on this PC never leaves it.',
+    'Send trainees the link below (LINE, email) or show the QR code. They join from anywhere with nothing to install, and everyone takes part at once: there are no groups.',
+    'The link changes every time online mode is turned on, and stops when this app closes.',
+    'The link runs on a free Cloudflare service with no guarantee. If it fails, switch back to Wi-Fi router or Tethering.',
+  ],
+  tunnelStarting: 'Opening the online link… (usually 5 to 20 s)',
+  tunnelMissing: 'The program for the online link (cloudflared) is missing. Reinstall Scoring Test.',
+  tunnelFailed: 'The online link did not open ({why}). It keeps trying. Check that this PC is on the internet.',
+  tryAgain: 'Try again',
+  copyLink: 'Copy link',
+  copied: 'Copied',
+  noYoutubeRun: 'This clip has no YouTube link, so phones that joined online cannot play it. Add the link under "Make questions".',
+  remote: 'online',
+  finished: '{n} of {total} finished',
+  sortJoined: 'In order joined',
+  sortScore: 'Most correct first',
+  youtube: 'YouTube copy (for online mode)',
+  youtubeHelp: 'Upload this clip to YouTube as Unlisted and paste the link here. Upload the same file, untrimmed, so the times of the marks still match.',
+  youtubeSave: 'Save link',
+  youtubeRemove: 'Remove link',
+  youtubeSet: 'Linked to YouTube video {id}.',
+  youtubeNone: 'No YouTube link yet.',
   onIphoneHotspot: 'This PC is on an iPhone hotspot.',
   switchToTether: 'Switch to Tethering',
   join: 'Join',
@@ -148,6 +173,11 @@ const en = {
   judgingNow: 'Checking your answers…',
   playFailed: 'The clip could not start: {msg}',
   cannotPlayHere: 'This clip cannot be played on this phone.',
+  pressYoutubePlay: 'This phone will not start the video by itself. Press the play button in the video.',
+  soundOn: 'Sound on',
+  unsent: '{n} not sent yet',
+  notOnline: 'This clip cannot be played online. Please tell the instructor.',
+  youtubeFailed: 'The video could not be loaded from YouTube. Check your connection.',
   reconnecting: 'reconnecting',
   resultLine: '{correct} of {total} correct',
   extraLine: 'Extra presses: {n}',
@@ -187,6 +217,16 @@ const en = {
         lines: [
           'Next group lets the phones go: each returns to its join screen, ready to hand to the next person. The questions, the marks and the record all stay.',
           'Round numbers start again for each group, so group 3 round 2 reads as it happened.',
+        ],
+      },
+      {
+        h: 'Online',
+        lines: [
+          'Choose Online under Network. A link and a QR code appear after a few seconds. Send the link to the trainees.',
+          'Each clip needs its unlisted YouTube copy, linked under "Make questions". Upload the same file without trimming, so the times of the marks match.',
+          'Phones play from YouTube and time each press by the video itself, so a slow connection does not change anyone\'s result.',
+          'Play does not wait for everyone: a phone that is still loading starts as soon as it can.',
+          'The link runs on a free Cloudflare service with no guarantee. If it fails, switch to Wi-Fi router or Tethering.',
         ],
       },
       {
@@ -235,6 +275,7 @@ const ja: Dict = {
   errVersion: 'このページは古い版です。再読み込みしてください。',
   errSession: 'セッション番号が違います。QRコードを読み直してください。',
   errLoad: '{name}：この動画はそのスマホで再生できません。',
+  errYoutube: 'YouTube のリンクとして読めませんでした。',
 
   tabsLabel: '画面',
   tabAuthor: '問題を作る',
@@ -243,7 +284,7 @@ const ja: Dict = {
   upload: '動画を取り込む',
   uploading: 'アップロード中…',
   uploadFailed: 'アップロードに失敗しました：{msg}',
-  clipNotice: 'どの動画を使うかはお使いになる方の判断でお願いします。使う権利があるもので、映っている人の了解が取れているものを。動画はこのパソコンとその場のスマホの間だけで流れ、インターネットには上がりません。',
+  clipNotice: 'どの動画を使うかはお使いになる方の判断でお願いします。使う権利があるもので、映っている人の了解が取れているものを。会場では、動画はこのパソコンとその場のスマホの間だけで流れ、インターネットには上がりません。オンラインでは YouTube に限定公開で上げたものを再生するので、そのリンクを知っている人は誰でも見られます。',
 
   markTitle: '得点の印付け',
   markHelp: '動画を再生し、得点が入った瞬間に副審と同じようにボタンを押します。押した瞬間が印になります。回転蹴りは2か3を二回押します。「取り消し」はその側の直前の入力を戻します。',
@@ -288,6 +329,30 @@ const ja: Dict = {
     'iPhoneのテザリングはこのパソコンを含めて約5台までなので、1組4人です。',
     'スマホは充電しながら使います。海外の旅行用SIMやeSIMではテザリングが使えない場合があるので、出発前に確認してください。',
   ],
+  netOnline: 'オンライン',
+  stepsOnline: [
+    '動画を YouTube に「限定公開」で上げ、「問題を作る」でそのリンクを登録します。オンラインではスマホは YouTube 版を再生し、このパソコンの動画ファイルは外に出ません。',
+    '下のリンクを LINE やメールで送るか、QR コードを見せます。受講者はどこからでも、何も入れずに参加できます。組には分けず、全員が同時に解きます。',
+    'リンクはオンラインにするたびに変わり、このアプリを閉じると止まります。',
+    'リンクは Cloudflare の無料の仕組みを使っていて、動き続ける保証はありません。つながらないときは「Wi-Fiルーター」か「テザリング」に戻してください。',
+  ],
+  tunnelStarting: 'オンラインのリンクを開いています…（ふつう 5〜20 秒）',
+  tunnelMissing: 'オンラインのリンクを開くプログラム（cloudflared）が見つかりません。Scoring Test を入れ直してください。',
+  tunnelFailed: 'オンラインのリンクを開けませんでした（{why}）。試し続けています。このパソコンがインターネットにつながっているか確かめてください。',
+  tryAgain: 'やり直す',
+  copyLink: 'リンクをコピー',
+  copied: 'コピーしました',
+  noYoutubeRun: 'この動画には YouTube のリンクがないため、オンラインで参加したスマホでは再生できません。「問題を作る」でリンクを登録してください。',
+  remote: 'オンライン',
+  finished: '{total}人中 {n}人が終了',
+  sortJoined: '参加した順',
+  sortScore: '正解の多い順',
+  youtube: 'YouTube 版（オンライン用）',
+  youtubeHelp: 'この動画を YouTube に「限定公開」で上げ、そのリンクを貼ってください。印の時刻がずれないよう、同じファイルを切らずに上げてください。',
+  youtubeSave: 'リンクを保存',
+  youtubeRemove: 'リンクを外す',
+  youtubeSet: 'YouTube の動画 {id} と紐づいています。',
+  youtubeNone: 'まだ YouTube のリンクはありません。',
   onIphoneHotspot: 'このパソコンはiPhoneのテザリングに繋がっています。',
   switchToTether: 'テザリングに切り替える',
   join: '参加',
@@ -361,6 +426,11 @@ const ja: Dict = {
   judgingNow: '判定しています…',
   playFailed: '動画を開始できませんでした：{msg}',
   cannotPlayHere: 'この動画はこのスマホで再生できません。',
+  pressYoutubePlay: 'このスマホでは自動で再生できません。動画の中の再生ボタンを押してください。',
+  soundOn: '音を出す',
+  unsent: '未送信 {n}',
+  notOnline: 'この動画はオンラインでは再生できません。講師に伝えてください。',
+  youtubeFailed: 'YouTube から動画を読み込めませんでした。通信を確かめてください。',
   reconnecting: '再接続中',
   resultLine: '{total}件中{correct}件正解',
   extraLine: '押しすぎ：{n}回',
@@ -399,6 +469,16 @@ const ja: Dict = {
         lines: [
           '「次の組」でスマホを解放します。それぞれが参加画面に戻るので、次の人にそのまま渡せます。問題も記録も残ります。',
           '回数は組ごとに数え直されるので、3組目の2回目がそのまま読めます。',
+        ],
+      },
+      {
+        h: 'オンライン',
+        lines: [
+          '「ネットワーク」で「オンライン」を選ぶと、数秒でリンクと QR コードが出ます。リンクを受講者に送ります。',
+          '動画ごとに、YouTube に限定公開で上げたものを「問題を作る」で紐づけておきます。印の時刻が合うよう、同じファイルを切らずに上げてください。',
+          'スマホは YouTube から再生し、押した時刻を動画の再生位置で記録します。通信が遅くても結果は変わりません。',
+          '再生は全員の準備を待ちません。読み込み中のスマホは、済みしだい始まります。',
+          'リンクは Cloudflare の無料の仕組みを使っていて、動き続ける保証はありません。つながらないときは「Wi-Fiルーター」か「テザリング」に切り替えてください。',
         ],
       },
       {
@@ -470,6 +550,7 @@ export const say = (t: Dict, m: Msg) => fmt(t[m.key], m.vars);
 export function serverError(code: ErrorCode, name?: string): Msg {
   if (code === 'version') return { key: 'errVersion' };
   if (code === 'session') return { key: 'errSession' };
+  if (code === 'badYoutube') return { key: 'errYoutube' };
   return { key: 'errLoad', vars: { name: name ?? '' } };
 }
 

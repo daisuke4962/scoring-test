@@ -18,6 +18,10 @@ files:
 extraResources:
   - from: web
     to: web
+  # The online link (Cloudflare's cloudflared, Apache License 2.0). Put in place by
+  # fetch-cloudflared.mjs, which the dist script runs first.
+  - from: vendor/cloudflared.exe
+    to: cloudflared.exe
 
 npmRebuild: false
 

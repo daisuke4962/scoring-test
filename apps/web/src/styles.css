@@ -146,3 +146,17 @@ table.taps td.n{text-align:right}
 .result-head{font-size:18px;font-weight:800}
 .result-sub{color:var(--muted)}
 .result-list{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:2px}
+
+/* trainee, online mode: the YouTube player, under a shield that keeps fingers off it */
+.stage .yt-host{position:absolute;inset:0}
+.yt-holder,.yt-holder iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.yt-shield{position:absolute;inset:0;z-index:1}
+.stage .overlay{z-index:2}
+/* a note that leaves the player itself free to touch (when YouTube's own play button is needed) */
+.stage .overlay.hint{inset:auto 0 0 0;padding:8px 12px;pointer-events:none;background:rgba(11,15,22,.9);color:var(--fg)}
+.bar .sound{height:26px;padding:0 10px;border-radius:13px;background:var(--panel);color:var(--fg);font-size:12px}
+.bar .unsent{color:#ffd28a}
+/* instructor: a clip's YouTube link, under "Make questions" */
+.yt-link{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:12px;margin-top:4px}
+.yt-link .field{height:38px;font-size:14px}
+.tunnel-url{font-size:13px;word-break:break-all;color:var(--fg)}

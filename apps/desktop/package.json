@@ -8,7 +8,7 @@
     "bundle": "node bundle.mjs",
     "check": "tsc -p tsconfig.json",
     "start": "node bundle.mjs && electron .",
-    "dist": "node bundle.mjs && electron-builder --win nsis --publish never && node collect.mjs"
+    "dist": "node fetch-cloudflared.mjs && node bundle.mjs && electron-builder --win nsis --publish never && node collect.mjs"
   },
   "devDependencies": {
     "electron": "44.4.5",

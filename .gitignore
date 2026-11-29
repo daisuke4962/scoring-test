@@ -6,3 +6,5 @@ data/
 apps/desktop/build/
 apps/desktop/web/
 apps/desktop/release/
+# cloudflared.exe for the online link, fetched by apps/desktop/fetch-cloudflared.mjs (not kept in git).
+apps/desktop/vendor/

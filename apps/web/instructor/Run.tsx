@@ -6,14 +6,16 @@ import { NumberField } from '../src/NumberField';
 import { useDuration } from './useDuration';
 import type { Info, MarksEntry } from './types';
 
-// How phones reach this PC. The app cannot switch networks itself; the mode picks the
-// setup steps to show and how many trainees fit in one group.
-type NetMode = 'wifi' | 'tether';
-const NET_MODES: NetMode[] = ['wifi', 'tether'];
-const SEATS: Record<NetMode, number> = { wifi: 5, tether: 4 };
-const netLabel = (t: Dict, m: NetMode) => (m === 'wifi' ? t.netWifi : t.netTether);
-const netSteps = (t: Dict, m: NetMode) => (m === 'wifi' ? t.stepsWifi : t.stepsTether);
-function loadNetMode(): NetMode {
+// How phones reach this PC. In the room the app cannot switch networks itself; the mode picks the
+// setup steps to show and how many trainees fit in one group. Online opens the online link, and
+// everyone takes part at once.
+type RoomMode = 'wifi' | 'tether';
+type NetMode = RoomMode | 'online';
+const NET_MODES: NetMode[] = ['wifi', 'tether', 'online'];
+const SEATS: Record<RoomMode, number> = { wifi: 5, tether: 4 };
+const netLabel = (t: Dict, m: NetMode) => (m === 'wifi' ? t.netWifi : m === 'tether' ? t.netTether : t.netOnline);
+const netSteps = (t: Dict, m: NetMode) => (m === 'wifi' ? t.stepsWifi : m === 'tether' ? t.stepsTether : t.stepsOnline);
+function loadNetMode(): RoomMode {
   try { return localStorage.getItem('st.netMode') === 'tether' ? 'tether' : 'wifi'; } catch { return 'wifi'; }
 }
 
@@ -34,13 +36,18 @@ interface Props {
   play: (questionId: string) => void;
   stop: () => void;
   nextGroup: () => void;
+  setOnline: (on: boolean) => void;
 }
 
 /** Running a test: connect phones, send a question, play it, and read the results as they come in. */
-export function Run({ t, info, trainees, taps, selected, onSelect, entry, marks, settings, saveSettings, current, attempts, loadQuestion, play, stop, nextGroup }: Props) {
+export function Run({ t, info, trainees, taps, selected, onSelect, entry, marks, settings, saveSettings, current, attempts, loadQuestion, play, stop, nextGroup, setOnline }: Props) {
   const [addrIndex, setAddrIndex] = useState(0);
   const [bigQr, setBigQr] = useState(false);   // the QR across the whole screen, for a room
-  const [netMode, setNetMode] = useState<NetMode>(loadNetMode);
+  const [roomMode, setRoomMode] = useState<RoomMode>(loadNetMode);
+  const [copied, setCopied] = useState(false);
+  const [sortByScore, setSortByScore] = useState(false);
+  const netMode: NetMode = info.online ? 'online' : roomMode;
+  const tunnel = info.tunnel;
   const [picked, setPicked] = useState('');
   const [pickedAttempt, setPickedAttempt] = useState('');
   const [clipFilter, setClipFilter] = useState('');     // '' = every clip
@@ -129,8 +136,14 @@ export function Run({ t, info, trainees, taps, selected, onSelect, entry, marks,
   }, [bigQr]);
 
   function chooseNetMode(m: NetMode) {
-    setNetMode(m);
+    if (m === 'online') { setOnline(true); return; }
+    if (info.online) setOnline(false);
+    setRoomMode(m);
     try { localStorage.setItem('st.netMode', m); } catch { /* private mode: just not remembered */ }
+  }
+  function copyLink() {
+    if (!tunnel.url) return;
+    navigator.clipboard.writeText(tunnel.url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }).catch(() => {});
   }
   function goNext() {
     if (!nextQ) return;
@@ -141,16 +154,23 @@ export function Run({ t, info, trainees, taps, selected, onSelect, entry, marks,
   const online = trainees.filter(p => p.connected);
   const loadedCount = current ? online.filter(p => p.loadedVideo === current.videoId).length : 0;
   const pickedIsOnPhones = !!current && !!pickedQ && current.id === pickedQ.id;
-  const seats = SEATS[netMode];
+  const seats = netMode === 'online' ? null : SEATS[netMode];
   const address = info.addresses[addrIndex] ?? info.addresses[0];
+  // What the big QR shows: the online link when online, the room's address otherwise.
+  const bigTarget = netMode === 'online'
+    ? (tunnel.url && tunnel.qr ? { url: tunnel.url, qr: tunnel.qr } : null)
+    : (address ? { url: address.url, qr: address.qr } : null);
+  const qClipNoYoutube = netMode === 'online' && !!qVideo && !qVideo.youtubeId;
   // iPhone Personal Hotspot always hands out 172.20.10.x, so this PC being on one is easy to spot.
   const onIphoneHotspot = !!address?.address.startsWith('172.20.10.');
   // The session's record. Pick an earlier play to look back at it; otherwise the newest one shows
   // and keeps filling in as phones finish.
   const shown = attempts.find(a => a.id === pickedAttempt) ?? attempts[attempts.length - 1] ?? null;
   const isLive = !!shown && shown.id === attempts[attempts.length - 1]?.id;
-  const resultRows = !shown ? [] : [
-    ...shown.results.map(r => ({ id: r.traineeId, name: r.name, r: r.result })),
+  const judgedRows = !shown ? [] : shown.results.map(r => ({ id: r.traineeId, name: r.name, r: r.result }));
+  if (sortByScore) judgedRows.sort((a, b) => b.r.counts.correct - a.r.counts.correct || a.r.counts.extra - b.r.counts.extra);
+  const resultRows: { id: string; name: string; r: (typeof judgedRows)[number]['r'] | null }[] = !shown ? [] : [
+    ...judgedRows,
     ...(isLive ? online.filter(p => !shown.results.some(r => r.traineeId === p.id)).map(p => ({ id: p.id, name: p.name, r: null })) : []),
   ];
   const attemptLabel = (a: Attempt) => [
@@ -246,7 +266,26 @@ export function Run({ t, info, trainees, taps, selected, onSelect, entry, marks,
 
         <div className="card">
           <h2>{t.join}</h2>
-          {!address ? <div className="msg err">{t.noAddress}</div> : (
+          {netMode === 'online' ? (
+            tunnel.state === 'up' && tunnel.url && tunnel.qr ? (
+              <>
+                <button className="qr-open" onClick={() => setBigQr(true)} aria-label={t.showBig}>
+                  <img src={tunnel.qr} alt={t.qrAlt} />
+                </button>
+                <div className="code">{info.session}</div>
+                <div className="tunnel-url">{tunnel.url}</div>
+                <div className="row">
+                  <button className="btn primary" onClick={copyLink}>{copied ? t.copied : t.copyLink}</button>
+                  <button className="btn" onClick={() => setBigQr(true)}>{t.showBig}</button>
+                </div>
+              </>
+            ) : tunnel.state === 'error' ? (
+              <>
+                <div className="msg err">{tunnel.error === 'missing' ? t.tunnelMissing : fmt(t.tunnelFailed, { why: tunnel.error ?? '' })}</div>
+                {tunnel.error !== 'missing' && <button className="btn" style={{ alignSelf: 'flex-start' }} onClick={() => setOnline(true)}>{t.tryAgain}</button>}
+              </>
+            ) : <div className="status">{t.tunnelStarting}</div>
+          ) : !address ? <div className="msg err">{t.noAddress}</div> : (
             <>
               <button className="qr-open" onClick={() => setBigQr(true)} aria-label={t.showBig}>
                 <img src={address.qr} alt={t.qrAlt} />
@@ -328,6 +367,7 @@ export function Run({ t, info, trainees, taps, selected, onSelect, entry, marks,
               </button>
             ))}
           </div>
+          {qClipNoYoutube && <div className="msg err">{t.noYoutubeRun}</div>}
           <div className="row">
             <button className="btn" disabled={!pickedQ} onClick={() => pickedQ && loadQuestion(pickedQ)}>{t.sendToPhones}</button>
             <button className="btn primary" disabled={!pickedIsOnPhones || loadedCount === 0} onClick={playAll}>
@@ -340,17 +380,21 @@ export function Run({ t, info, trainees, taps, selected, onSelect, entry, marks,
 
         <div className="card">
           <div className="row" style={{ justifyContent: 'space-between' }}>
-            <h2>{t.trainees} · {fmt(t.groupN, { n: info.group })} · {online.length} / {seats}</h2>
-            <div className="row">
-              {online.length >= seats && <span className="pill on">{t.groupFull}</span>}
-              <button className="btn" style={{ height: 32, fontSize: 13 }} onClick={askNextGroup}>{t.nextGroup}</button>
-            </div>
+            {seats == null
+              ? <h2>{t.trainees} · {online.length}</h2>
+              : <h2>{t.trainees} · {fmt(t.groupN, { n: info.group })} · {online.length} / {seats}</h2>}
+            {seats != null && (
+              <div className="row">
+                {online.length >= seats && <span className="pill on">{t.groupFull}</span>}
+                <button className="btn" style={{ height: 32, fontSize: 13 }} onClick={askNextGroup}>{t.nextGroup}</button>
+              </div>
+            )}
           </div>
           <div className="list">
             {trainees.length === 0 && <div className="status">{t.nobodyYet}</div>}
             {trainees.map(p => (
               <div key={p.id} className="trainee">
-                <span>{p.name}</span>
+                <span>{p.name}{p.remote && <span className="muted"> · {t.remote}</span>}</span>
                 <span className={'pill ' + (p.connected ? 'on' : 'off')}>{p.connected ? t.online : t.offline}</span>
                 <span className={'pill ' + (p.ready ? 'on' : '')}>{p.ready ? t.ready : t.notReady}</span>
                 <span className={'pill ' + (current && p.loadedVideo === current.videoId ? 'on' : '')}>{p.loadedVideo ? t.loaded : t.noClip}</span>
@@ -361,8 +405,11 @@ export function Run({ t, info, trainees, taps, selected, onSelect, entry, marks,
 
         <div className="card">
           <div className="row" style={{ justifyContent: 'space-between' }}>
-            <h2>{t.results}</h2>
-            <button className="btn" style={{ height: 32, fontSize: 13 }} disabled={attempts.length === 0} onClick={saveCsv}>{t.saveCsv}</button>
+            <h2>{t.results}{shown && isLive && <span className="muted"> · {fmt(t.finished, { n: shown.results.length, total: Math.max(online.length, shown.results.length) })}</span>}</h2>
+            <div className="row">
+              <button className="btn" style={{ height: 32, fontSize: 13 }} aria-pressed={sortByScore} onClick={() => setSortByScore(v => !v)}>{sortByScore ? t.sortScore : t.sortJoined}</button>
+              <button className="btn" style={{ height: 32, fontSize: 13 }} disabled={attempts.length === 0} onClick={saveCsv}>{t.saveCsv}</button>
+            </div>
           </div>
           {!shown ? <div className="status">{t.noResultsYet}</div> : (
             <>
@@ -446,11 +493,11 @@ export function Run({ t, info, trainees, taps, selected, onSelect, entry, marks,
         </div>
       </div>
 
-      {bigQr && address && (
+      {bigQr && bigTarget && (
         <div className="qr-full" onClick={() => setBigQr(false)}>
-          <img src={address.qr} alt={t.qrAlt} />
+          <img src={bigTarget.qr} alt={t.qrAlt} />
           <div className="qr-full-code">{info.session}</div>
-          <div className="qr-full-url">{address.url}</div>
+          <div className="qr-full-url">{bigTarget.url}</div>
           <div className="qr-full-help">{t.bigQrHelp}</div>
         </div>
       )}

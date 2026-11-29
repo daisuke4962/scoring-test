@@ -7,9 +7,14 @@ import { LangSelect } from '../src/LangSelect';
 import { TapPanel, flash } from '../src/TapPanel';
 import { ResultView } from '../src/ResultView';
 import { Help } from '../src/Help';
+import { YouTubeClip } from '../src/youtube';
+import { keepScreenOn } from '../src/wakeLock';
 
 type Phase = 'join' | 'wait' | 'loading' | 'ready' | 'playing' | 'grace' | 'done' | 'result' | 'needsTap';
 interface LocalTap { time: number; side: Side; value: TapValue }
+// Where this phone plays the clip from: the file on the instructor's PC (in the room), its YouTube
+// copy (joined through the online link), or nowhere (online, and the clip has no YouTube copy).
+type Source = 'file' | 'yt' | 'none';
 
 function App() {
   const { lang, setLang, t } = useLang();
@@ -19,22 +24,31 @@ function App() {
   const [joined, setJoined] = useState(false);
   const [released, setReleased] = useState(false);   // this group has been let go
   const [connected, setConnected] = useState(false);
+  const [unsent, setUnsent] = useState(0);
   const [error, setError] = useState<Msg | null>(null);
   const [phase, setPhaseState] = useState<Phase>('join');
   const [video, setVideo] = useState<VideoInfo | null>(null);
+  const [source, setSource] = useState<Source>('file');
+  const [muted, setMuted] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
   const [taps, setTaps] = useState<LocalTap[]>([]);
   const [outcome, setOutcome] = useState<{ marks: Mark[]; result: JudgeResult } | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const ytHostRef = useRef<HTMLDivElement>(null);
+  const ytRef = useRef<YouTubeClip | null>(null);
   const sockRef = useRef<Socket | null>(null);
   const traineeIdRef = useRef<string | null>(sessionStorage.getItem('st.id'));
   // The socket and media listeners outlive renders, so what they need lives in refs.
   const phaseRef = useRef<Phase>('join');
   const cueRef = useRef<QuestionCue | null>(null);
+  const sourceRef = useRef<Source>('file');
+  const youtubeRef = useRef<string | null>(null);
   const toleranceRef = useRef(1);
   const graceRef = useRef<{ start: number; timer: number } | null>(null);
   const loadedUrlRef = useRef('');
   const unlockedRef = useRef(false);
+  const playWantedRef = useRef<string | null>(null);   // Play arrived; start as soon as the clip is ready
+  const tapSeq = useRef(0);
   const lastTap = useRef({ key: '', at: 0 });
 
   function setPhase(p: Phase) { phaseRef.current = p; setPhaseState(p); }
@@ -42,11 +56,33 @@ function App() {
     if (graceRef.current) { clearTimeout(graceRef.current.timer); graceRef.current = null; }
   }
 
+  // ---- the player, whichever it is ----
+  function clipTime(): number {
+    return sourceRef.current === 'yt' ? ytRef.current?.time ?? 0 : videoRef.current?.currentTime ?? 0;
+  }
+  function pauseClip() {
+    if (sourceRef.current === 'yt') ytRef.current?.pause();
+    else videoRef.current?.pause();
+  }
+  function youtube(): YouTubeClip | null {
+    if (!ytRef.current && ytHostRef.current) {
+      const clip = new YouTubeClip(ytHostRef.current);
+      // Also fires when the trainee had to press YouTube's own play button.
+      clip.onPlaying = () => {
+        const cue = cueRef.current, p = phaseRef.current;
+        if (cue && playWantedRef.current === cue.id && (p === 'ready' || p === 'needsTap')) setPhase('playing');
+      };
+      clip.onEnded = () => beginGrace();
+      ytRef.current = clip;
+    }
+    return ytRef.current;
+  }
+
   // The question's stretch is over: hold the last frame but keep taking presses for the accepted
   // time, so a point scored near the end is judged as fairly as one in the middle. Then report.
   function beginGrace() {
     if (phaseRef.current !== 'playing') return;
-    videoRef.current?.pause();
+    pauseClip();
     setPhase('grace');
     graceRef.current = { start: performance.now(), timer: window.setTimeout(finish, toleranceRef.current * 1000) };
   }
@@ -57,9 +93,23 @@ function App() {
     sockRef.current?.send({ type: 'ended', questionId: cue.id });
   }
   function startPlay(questionId: string) {
-    const v = videoRef.current, cue = cueRef.current;
-    if (!v || !cue || cue.id !== questionId) return;
+    const cue = cueRef.current;
+    if (!cue || cue.id !== questionId) return;
+    playWantedRef.current = questionId;
+    // Online, Play does not wait for everyone: a phone still loading starts as soon as it is ready.
+    if (phaseRef.current === 'loading') return;
     clearGrace(); setOutcome(null); setTaps([]); setError(null);
+    if (sourceRef.current === 'yt') {
+      const clip = youtube(); if (!clip) return;
+      clip.play(cue.start).then(how => {
+        if (playWantedRef.current !== questionId) return;
+        if (how === 'blocked') { setPhase('needsTap'); return; }
+        setMuted(how === 'muted');
+        if (phaseRef.current !== 'playing') setPhase('playing');
+      }).catch((e: Error) => setError({ key: 'playFailed', vars: { msg: e.message } }));
+      return;
+    }
+    const v = videoRef.current; if (!v) return;
     v.currentTime = cue.start;
     v.play().then(() => setPhase('playing')).catch((e: DOMException) => {
       // A phone that never got a tap of its own can still refuse; ask for one rather than fail.
@@ -74,8 +124,13 @@ function App() {
   }
   function stopPlay() {
     clearGrace();
-    videoRef.current?.pause();
-    if (phaseRef.current === 'playing' || phaseRef.current === 'grace') setPhase('ready');
+    playWantedRef.current = null;
+    pauseClip();
+    if (['playing', 'grace', 'needsTap'].includes(phaseRef.current)) setPhase('ready');
+  }
+  function unmute() {
+    ytRef.current?.unmute();
+    setMuted(ytRef.current?.muted ?? false);
   }
 
   // The tap that joins is also the gesture that lets the clip play later, so joining is one tap.
@@ -85,7 +140,16 @@ function App() {
     if (!v.currentSrc) v.load();
     v.play().then(() => { v.pause(); v.muted = false; }).catch(() => { v.muted = false; });
     unlockedRef.current = true; setUnlocked(true);
+    keepScreenOn();
     sockRef.current?.send({ type: 'ready' });
+  }
+
+  /** The clip for the question in hand is ready: tell the instructor, and start if Play came already. */
+  function reportLoaded(videoId: string) {
+    sockRef.current?.send({ type: 'loaded', videoId });
+    if (phaseRef.current === 'loading') setPhase('ready');
+    const cue = cueRef.current;
+    if (cue && playWantedRef.current === cue.id && phaseRef.current === 'ready') startPlay(cue.id);
   }
 
   function join(who = name) {
@@ -94,6 +158,7 @@ function App() {
     unlock();
     const sock = new Socket(() => ({ type: 'hello', role: 'trainee', version: PROTOCOL_VERSION, name: who.trim(), session, traineeId: traineeIdRef.current || undefined }));
     sock.onStatus = setConnected;
+    sock.onPending = setUnsent;
     sock.on(msg => {
       switch (msg.type) {
         case 'welcome':
@@ -101,15 +166,28 @@ function App() {
           setJoined(true); setReleased(false); setError(null);
           if (phaseRef.current === 'join') setPhase('wait');
           if (unlockedRef.current) sock.send({ type: 'ready' });
+          // Finished while the connection was down: say so again, or this phone is never judged.
+          if (phaseRef.current === 'done' && cueRef.current) sock.send({ type: 'ended', questionId: cueRef.current.id });
           break;
         case 'error': setError(serverError(msg.code, msg.name)); break;
-        case 'load':
+        case 'load': {
+          const src: Source = msg.youtube === undefined ? 'file' : msg.youtube ? 'yt' : 'none';
+          // After a reconnect the server sends the question in hand again. Mid-question, keep going.
+          const p = phaseRef.current;
+          if (cueRef.current?.id === msg.question.id && src === sourceRef.current && ['ready', 'playing', 'grace', 'done', 'result', 'needsTap'].includes(p)) {
+            sock.send({ type: 'loaded', videoId: msg.video.id });
+            break;
+          }
           clearGrace();
+          playWantedRef.current = null;
           cueRef.current = msg.question; toleranceRef.current = msg.tolerance;
-          setOutcome(null); setTaps([]); setError(null);
+          sourceRef.current = src; setSource(src);
+          youtubeRef.current = msg.youtube ?? null;
+          setOutcome(null); setTaps([]); setError(null); setMuted(false);
           setPhase('loading');
           setVideo(msg.video);
           break;
+        }
         case 'play': startPlay(msg.questionId); break;
         case 'stop': stopPlay(); break;
         case 'result':
@@ -121,13 +199,14 @@ function App() {
         case 'released':
           // This group is done. Go back to the join screen so the phone can be handed on.
           clearGrace();
-          videoRef.current?.pause();
+          pauseClip();
           sessionStorage.removeItem('st.id');
           traineeIdRef.current = null;
           sock.stop();
           sockRef.current = null;
           cueRef.current = null;
-          setJoined(false); setReleased(true); setConnected(false);
+          playWantedRef.current = null;
+          setJoined(false); setReleased(true); setConnected(false); setUnsent(0);
           setName(''); setVideo(null); setOutcome(null); setTaps([]); setError(null);
           setPhase('join');
           break;
@@ -142,20 +221,35 @@ function App() {
   useEffect(() => {
     const saved = localStorage.getItem('st.name');
     if (session && saved && sessionStorage.getItem('st.id')) join(saved);
-    return () => clearGrace();
+    return () => { clearGrace(); ytRef.current?.destroy(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // When a question arrives, make sure its clip is ready to play before reporting "loaded".
-  // The same clip for the next question is already there, so report straight away.
+  // The same file for the next question is already there, so report straight away.
   useEffect(() => {
-    const v = videoRef.current; if (!v || !video) return;
-    const report = () => {
-      sockRef.current?.send({ type: 'loaded', videoId: video.id });
-      if (phaseRef.current === 'loading') setPhase('ready');
-    };
-    if (loadedUrlRef.current === video.url && v.readyState >= 3) { report(); return; }
-    const onCan = () => { loadedUrlRef.current = video.url; report(); };
+    if (!video) return;
+    const cue = cueRef.current;
+    const src = sourceRef.current;
+    if (src === 'none') {
+      sockRef.current?.send({ type: 'loadError', videoId: video.id, message: 'no YouTube copy' });
+      setError({ key: 'notOnline' });
+      return;
+    }
+    if (src === 'yt') {
+      const clip = youtube(), id = youtubeRef.current;
+      if (!clip || !id || !cue) return;
+      let current = true;
+      clip.prepare(id, cue.start).then(() => { if (current) reportLoaded(video.id); }).catch((e: Error) => {
+        if (!current) return;
+        sockRef.current?.send({ type: 'loadError', videoId: video.id, message: e.message });
+        setError({ key: 'youtubeFailed' });
+      });
+      return () => { current = false; };
+    }
+    const v = videoRef.current; if (!v) return;
+    if (loadedUrlRef.current === video.url && v.readyState >= 3) { reportLoaded(video.id); return; }
+    const onCan = () => { loadedUrlRef.current = video.url; reportLoaded(video.id); };
     const onErr = () => {
       sockRef.current?.send({ type: 'loadError', videoId: video.id, message: 'cannot play this file' });
       setError({ key: 'cannotPlayHere' });
@@ -164,6 +258,7 @@ function App() {
     v.addEventListener('error', onErr, { once: true });
     v.preload = 'auto'; v.src = video.url; v.load();
     return () => { v.removeEventListener('canplaythrough', onCan); v.removeEventListener('error', onErr); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [video]);
 
   // Stop at the end of the question's stretch (or of the clip) and start the grace time.
@@ -171,24 +266,30 @@ function App() {
     const v = videoRef.current; if (!v) return;
     const check = () => {
       const cue = cueRef.current;
-      if (phaseRef.current === 'playing' && cue && (v.currentTime >= cue.end - 0.05 || v.ended)) beginGrace();
+      if (sourceRef.current === 'file' && phaseRef.current === 'playing' && cue && (v.currentTime >= cue.end - 0.05 || v.ended)) beginGrace();
     };
     v.addEventListener('timeupdate', check);
     v.addEventListener('ended', check);
-    return () => { v.removeEventListener('timeupdate', check); v.removeEventListener('ended', check); };
+    // The YouTube player has no timeupdate event, so it is watched instead.
+    const watch = window.setInterval(() => {
+      const cue = cueRef.current;
+      if (sourceRef.current === 'yt' && phaseRef.current === 'playing' && cue && clipTime() >= cue.end - 0.05) beginGrace();
+    }, 50);
+    return () => { v.removeEventListener('timeupdate', check); v.removeEventListener('ended', check); clearInterval(watch); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function tap(side: Side, value: TapValue, el: HTMLButtonElement) {
-    const v = videoRef.current, cue = cueRef.current, p = phaseRef.current;
-    if (!v || !cue || (p !== 'playing' && p !== 'grace')) return;
+    const cue = cueRef.current, p = phaseRef.current;
+    if (!cue || (p !== 'playing' && p !== 'grace')) return;
     const key = side + value, now = performance.now();
     if (lastTap.current.key === key && now - lastTap.current.at < 70) return;   // touch bounce only
     lastTap.current = { key, at: now };
     flash(el);
     // During the grace time the video is paused at the end, so count on from there.
-    const time = p === 'grace' && graceRef.current ? cue.end + (now - graceRef.current.start) / 1000 : v.currentTime;
-    sockRef.current?.send({ type: 'tap', questionId: cue.id, side, value, videoTime: time, wallTime: Date.now() });
+    const time = p === 'grace' && graceRef.current ? cue.end + (now - graceRef.current.start) / 1000 : clipTime();
+    const id = `${traineeIdRef.current ?? 'x'}:${cue.id}:${++tapSeq.current}`;
+    sockRef.current?.sendReliable({ type: 'tap', id, questionId: cue.id, side, value, videoTime: time, wallTime: Date.now() });
     setTaps(list => [...list.slice(-4), { time, side, value }]);
     if (navigator.vibrate) { try { navigator.vibrate(12); } catch {} }
   }
@@ -206,9 +307,11 @@ function App() {
     </div>
   );
 
+  const ytBlocked = phase === 'needsTap' && source === 'yt';
   const overlay =
     !joined ? joinForm
     : !unlocked ? <button className="btn primary" onClick={unlock}>{t.readyBtn}</button>
+    : ytBlocked ? t.pressYoutubePlay
     : phase === 'needsTap' ? <button className="btn primary" onClick={tapToPlay}>{t.tapToPlay}</button>
     : phase === 'wait' ? t.waitInstructor
     : phase === 'loading' ? fmt(t.loadingClip, { name: video?.name ?? '' })
@@ -218,7 +321,8 @@ function App() {
     : null;
   const overlayClass = 'overlay'
     + (!joined ? ' join-overlay' : '')
-    + (joined && phase === 'result' ? ' result-overlay' : '');
+    + (joined && phase === 'result' ? ' result-overlay' : '')
+    + (ytBlocked ? ' hint' : '');
   const active = phase === 'playing' || phase === 'grace';
   const last = taps[taps.length - 1];
 
@@ -228,6 +332,8 @@ function App() {
         <span><b>{joined ? name : 'Scoring Test'}</b> · {session}</span>
         <span>{joined && last ? `${last.time.toFixed(2)}s ${sideLabel(t, last.side)} ${valueLabel(t, last.value)}` : joined ? t.phase[phase] : ''}</span>
         <span className="status">
+          {muted && <button className="sound" onClick={unmute}>{t.soundOn}</button>}
+          {unsent > 0 && <span className="unsent">{fmt(t.unsent, { n: unsent })}</span>}
           {joined && <><span className={'dot' + (connected ? ' on' : '')} />{connected ? t.online : t.reconnecting}</>}
           <Help t={t} sections={t.help.trainee} />
           <LangSelect lang={lang} setLang={setLang} label={t.language} />
@@ -235,7 +341,8 @@ function App() {
       </div>
       <div className="arena">
         <div className="stage">
-          <video ref={videoRef} playsInline />
+          <video ref={videoRef} playsInline style={source === 'file' ? undefined : { display: 'none' }} />
+          <div ref={ytHostRef} className="yt-host" style={source === 'yt' ? undefined : { display: 'none' }} />
           {overlay && <div className={overlayClass}>{overlay}</div>}
           {joined && error && <div className="overlay">{say(t, error)}</div>}
         </div>

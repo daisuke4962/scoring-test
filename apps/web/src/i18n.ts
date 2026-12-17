@@ -166,7 +166,6 @@ const en = {
 
   // trainee
   enterName: 'Enter your name to join session {code}.',
-  noSession: '(none)',
   openFromQr: 'Open this page from the QR code shown by the instructor.',
   yourName: 'Your name',
   readyBtn: 'Ready',
@@ -841,7 +840,6 @@ const ja: Dict = {
   noTaps: 'まだ入力はありません。',
 
   enterName: '名前を入れて、セッション {code} に参加してください。',
-  noSession: '（なし）',
   openFromQr: '講師が表示しているQRコードからこのページを開いてください。',
   yourName: '名前',
   readyBtn: '準備OK',

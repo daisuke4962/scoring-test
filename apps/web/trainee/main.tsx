@@ -315,10 +315,12 @@ function App() {
   const joinForm = (
     <div className="join-form">
       {released && <div className="msg info">{t.groupDone}</div>}
-      <p>{before}<b>{session || t.noSession}</b>{after}</p>
-      {!session && <div className="msg err">{t.openFromQr}</div>}
-      <input className="field" placeholder={t.yourName} value={name} onChange={e => setName(e.target.value)} onKeyDown={e => e.key === 'Enter' && join()} />
-      <button className="btn primary wide" onClick={() => join()} disabled={!name.trim() || !session}>{t.join}</button>
+      {/* Without a session code there is nothing to join: only say where the right link comes from. */}
+      {!session ? <div className="msg err">{t.openFromQr}</div> : <>
+        <p>{before}<b>{session}</b>{after}</p>
+        <input className="field" placeholder={t.yourName} value={name} onChange={e => setName(e.target.value)} onKeyDown={e => e.key === 'Enter' && join()} />
+        <button className="btn primary wide" onClick={() => join()} disabled={!name.trim()}>{t.join}</button>
+      </>}
       {error && <div className="msg err">{say(t, error)}</div>}
     </div>
   );

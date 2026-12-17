@@ -232,3 +232,6 @@ table.taps td.n{text-align:right}
 .rules-review-choices li.chosen{background:rgba(224,102,92,.18)}
 .field-label{display:flex;flex-direction:column;gap:4px}
 .rules-card .pill{align-self:flex-start}
+
+/* Phones: the bar's language and help controls big enough for a finger. */
+@media (max-width:600px){.bar .lang,.bar .icon-btn{height:34px}}

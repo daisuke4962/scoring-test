@@ -14,6 +14,7 @@ import { createSocket } from 'node:dgram';
 import { safeFileName, withSuffix } from './filename.ts';
 import { Tunnel, viaTunnel, type TunnelStatus } from './tunnel.ts';
 import { QuizStore } from './quizbank.ts';
+import { Rules, type Phone } from './rules.ts';
 import {
   DEFAULT_SETTINGS, PROTOCOL_VERSION, judge, normalize, parseYoutubeId,
   type Attempt, type ClientMessage, type JoinAddress, type JudgeSettings, type Mark, type Question,
@@ -109,6 +110,18 @@ const STARTED = new Date();
 const STAMP = new Date(STARTED.getTime() - STARTED.getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace(/[:T]/g, '-');
 const SESSION_FILE = join(SESSION_DIR, `${STAMP}-${SESSION}.json`);
 
+// The rules test: exams and practice, which take the phones over while they run.
+const asPhone = (t: TraineeConn): Phone => ({
+  id: t.id, name: t.name, connected: t.connected,
+  send: m => { if (t.ws) send(t.ws, m); },
+});
+const rules = new Rules({
+  phones: () => [...trainees.values()].map(asPhone),
+  phone: id => { const t = trainees.get(id); return t ? asPhone(t) : undefined; },
+  toInstructors: m => broadcastInstructors(m),
+  bank: () => quiz.bank.items,
+}, SESSION_DIR, `${STAMP}-${SESSION}`, join(DATA_DIR, 'quiz', 'practice.jsonl'));
+
 /** Keep the session on disk as it happens, so a crash or a closed window loses nothing. */
 function saveSession() {
   try {
@@ -179,8 +192,8 @@ function clearPresses() { tapsBy.clear(); tapIdsBy.clear(); results.clear(); }
 function publicTrainees(): TraineeInfo[] {
   return [...trainees.values()].map(({ ws, ...t }) => t);
 }
-function pushQuiz() { broadcastInstructors({ type: 'quiz', bank: quiz.bank }); }
-function pushTrainees() { broadcastInstructors({ type: 'trainees', list: publicTrainees() }); }
+function pushQuiz() { broadcastInstructors({ type: 'quiz', bank: quiz.bank }); rules.bankChanged(); }
+function pushTrainees() { broadcastInstructors({ type: 'trainees', list: publicTrainees() }); rules.phonesChanged(); }
 
 async function joinAddresses(): Promise<JoinAddress[]> {
   const list = lanCandidates();
@@ -340,7 +353,11 @@ wss.on('connection', (ws, req) => {
       if (msg.role === 'instructor') {
         role = 'instructor'; instructors.add(ws);
         // The session so far follows the info, so a reloaded page can look back over it.
-        sendInfo(ws).then(() => { send(ws, { type: 'attempts', list: attempts }); send(ws, { type: 'quiz', bank: quiz.bank }); });
+        sendInfo(ws).then(() => {
+          send(ws, { type: 'attempts', list: attempts });
+          send(ws, { type: 'quiz', bank: quiz.bank });
+          rules.greetInstructor(m => send(ws, m));
+        });
         pushTrainees();
         return;
       }
@@ -358,6 +375,7 @@ wss.on('connection', (ws, req) => {
       trainees.set(id, t);
       send(ws, { type: 'welcome', traineeId: id, session: SESSION });
       pushTrainees();
+      rules.greet(asPhone(t));
       // A phone that joins late, or comes back after a reload, picks up the question in progress.
       if (current) {
         sendLoad(t);
@@ -395,6 +413,21 @@ wss.on('connection', (ws, req) => {
           broadcastInstructors({ type: 'tap', tap: { traineeId: id, name: tr.name, questionId: current.id, videoId: current.videoId, side: msg.side, value: msg.value, videoTime: msg.videoTime, wallTime: msg.wallTime } });
           break;
         }
+        case 'examAnswer':
+          send(ws, { type: 'ack', id: String(msg.id).slice(0, 80) });
+          rules.answer(id, String(msg.examId), String(msg.qid), Number(msg.choice));
+          break;
+        case 'examSubmit':
+          send(ws, { type: 'ack', id: String(msg.id).slice(0, 80) });
+          rules.submit(id, String(msg.examId));
+          break;
+        case 'practiceStart':
+          rules.startRun(asPhone(tr), msg.ref, msg.discipline, msg.level, msg.count, msg.only);
+          break;
+        case 'practiceDone':
+          send(ws, { type: 'ack', id: String(msg.id).slice(0, 80) });
+          rules.finishRun(asPhone(tr), String(msg.runId), msg.answers);
+          break;
         case 'ended':
           console.log(`  ${tr.name}: finished ${msg.questionId}`);
           broadcastInstructors({ type: 'ended', traineeId: id, questionId: msg.questionId });
@@ -443,6 +476,8 @@ wss.on('connection', (ws, req) => {
           for (const i of instructors) sendInfo(i);
           break;
         case 'load': {
+          // The phones are taken up by the rules test: one or the other, never both.
+          if (rules.mode !== 'none') { send(ws, { type: 'error', code: 'rulesActive' }); break; }
           const q = cleanQuestion(msg.question);
           if (!q || !loadMessage(q, false)) break;
           current = q; clearPresses();
@@ -454,6 +489,7 @@ wss.on('connection', (ws, req) => {
         }
         case 'play': {
           if (!current || msg.questionId !== current.id) break;
+          if (rules.mode !== 'none') { send(ws, { type: 'error', code: 'rulesActive' }); break; }
           // A replay starts the question over: presses start again, and it is recorded as a new round.
           clearPresses();
           const attempt = startAttempt(current);
@@ -462,6 +498,14 @@ wss.on('connection', (ws, req) => {
           break;
         }
         case 'stop': broadcastTrainees({ type: 'stop' }); break;
+        case 'examStart':
+          if (rules.start(msg.settings) === 'notEnough') send(ws, { type: 'error', code: 'notEnough' });
+          break;
+        case 'examClose': rules.close(); break;
+        case 'examPublish': rules.publish(); break;
+        case 'examEnd': rules.end(); break;
+        case 'practiceOpen': rules.openPractice(msg.open); break;
+        case 'practiceClose': rules.closePractice(); break;
         case 'quizAccept': quiz.accept(); pushQuiz(); break;
         case 'quizSetChecker': quiz.setChecker(msg.name); pushQuiz(); break;
         case 'quizSave': {
@@ -486,6 +530,7 @@ wss.on('connection', (ws, req) => {
           break;
         }
         case 'nextGroup': {
+          if (rules.mode !== 'none') { send(ws, { type: 'error', code: 'rulesActive' }); break; }
           // The phones go back to the join screen, so the next few people can pick them up.
           const released = trainees.size;
           broadcastTrainees({ type: 'released' });

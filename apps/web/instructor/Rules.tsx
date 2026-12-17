@@ -6,6 +6,15 @@ import {
 } from '@scoring-test/shared';
 import { fmt, type Dict, type Lang } from '../src/i18n';
 import { AiPaste } from './AiPaste';
+import { Exam } from './Exam';
+import { Practice } from './Practice';
+import type { Info } from './types';
+import type { ExamInfo, PracticeOpen, PracticeRecord } from '@scoring-test/shared';
+
+type Sub = 'bank' | 'exam' | 'practice';
+function loadSub(): Sub {
+  try { const v = localStorage.getItem('st.rulesSub'); return v === 'exam' || v === 'practice' ? v : 'bank'; } catch { return 'bank'; }
+}
 
 /** What the editor holds: every field as typed, both languages always present. */
 interface Form {
@@ -58,10 +67,19 @@ interface Props {
   /** Answers to this page's own requests, by ref. */
   replies: Record<string, { id?: string; problem?: QuizProblem; result?: QuizImportResult }>;
 }
+interface RulesProps extends Props {
+  info: Info;
+  exam: ExamInfo | null;
+  practice: PracticeOpen | null;
+  records: PracticeRecord[];
+  setOnline: (on: boolean) => void;
+}
 
-/** The rules test: for now the question bank, where questions are made, checked and adopted. */
-export function Rules({ t, lang, bank, send, replies }: Props) {
+/** The rules test: the question bank, the exam, and practice. */
+export function Rules({ t, lang, bank, send, replies, info, exam, practice, records, setOnline }: RulesProps) {
   const q = t.quiz;
+  const [sub, setSubState] = useState<Sub>(loadSub);
+  function setSub(s: Sub) { setSubState(s); try { localStorage.setItem('st.rulesSub', s); } catch { /* not remembered */ } }
   if (!bank) return <div className="status inst-wide">{t.connecting}</div>;
   if (!bank.accepted) {
     return (
@@ -72,7 +90,22 @@ export function Rules({ t, lang, bank, send, replies }: Props) {
       </div>
     );
   }
-  return <Bank t={t} lang={lang} bank={bank} send={send} replies={replies} />;
+  return (
+    <>
+      <div className="inst-wide row" style={{ justifyContent: 'space-between' }}>
+        <div className="seg sub-seg" role="group" aria-label={t.tabRules}>
+          {(['bank', 'exam', 'practice'] as Sub[]).map(s => (
+            <button key={s} aria-pressed={sub === s} onClick={() => setSub(s)}>
+              {q.sub[s]}{s === 'exam' && exam ? ' ●' : s === 'practice' && practice ? ' ●' : ''}
+            </button>
+          ))}
+        </div>
+      </div>
+      {sub === 'bank' && <Bank t={t} lang={lang} bank={bank} send={send} replies={replies} />}
+      {sub === 'exam' && <Exam t={t} lang={lang} info={info} bank={bank} exam={exam} practice={practice} send={send} setOnline={setOnline} />}
+      {sub === 'practice' && <Practice t={t} lang={lang} info={info} bank={bank} exam={exam} open={practice} records={records} send={send} setOnline={setOnline} />}
+    </>
+  );
 }
 
 function Bank({ t, lang, bank, send, replies }: Props & { bank: QuizBank }) {

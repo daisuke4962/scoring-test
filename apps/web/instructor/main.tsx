@@ -1,6 +1,6 @@
 import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { PROTOCOL_VERSION, type Attempt, type ClientMessage, type JudgeSettings, type Mark, type Question, type QuizBank, type QuizImportResult, type QuizProblem, type TapRecord, type TraineeInfo } from '@scoring-test/shared';
+import { PROTOCOL_VERSION, type Attempt, type ClientMessage, type JudgeSettings, type Mark, type Question, type ExamInfo, type PracticeOpen, type PracticeRecord, type QuizBank, type QuizImportResult, type QuizProblem, type TapRecord, type TraineeInfo } from '@scoring-test/shared';
 import { Socket } from '../src/ws';
 import { say, serverError, useLang, type Msg } from '../src/i18n';
 import { LangSelect } from '../src/LangSelect';
@@ -34,6 +34,9 @@ function App() {
   const [uploading, setUploading] = useState(false);
   const [quizBank, setQuizBank] = useState<QuizBank | null>(null);
   const [quizReplies, setQuizReplies] = useState<Record<string, QuizReply>>({});
+  const [exam, setExam] = useState<ExamInfo | null>(null);
+  const [practice, setPractice] = useState<PracticeOpen | null>(null);
+  const [records, setRecords] = useState<PracticeRecord[]>([]);
   const sockRef = useRef<Socket | null>(null);
 
   useEffect(() => {
@@ -61,6 +64,10 @@ function App() {
         case 'quizSaved': setQuizReplies(r => ({ ...r, [msg.ref]: { id: msg.id } })); break;
         case 'quizRefused': setQuizReplies(r => ({ ...r, [msg.ref]: { problem: msg.problem } })); break;
         case 'quizImported': setQuizReplies(r => ({ ...r, [msg.ref]: { result: msg.result } })); break;
+        case 'examInfo': setExam(msg.exam); break;
+        case 'practiceInfo': setPractice(msg.open); break;
+        case 'practiceRecords': setRecords(msg.list); break;
+        case 'practiceRecord': setRecords(list => [...list, msg.record]); break;
       }
     });
     sock.start();
@@ -136,7 +143,8 @@ function App() {
       {!info ? (
         <div className="status inst-wide"><span className={'dot' + (connected ? ' on' : '')} />{connected ? t.connected : t.connecting}</div>
       ) : tab === 'rules' ? (
-        <Rules t={t} lang={lang} bank={quizBank} send={send} replies={quizReplies} />
+        <Rules t={t} lang={lang} bank={quizBank} send={send} replies={quizReplies}
+          info={info} exam={exam} practice={practice} records={records} setOnline={setOnline} />
       ) : tab === 'author' ? (
         <Author
           t={t} videos={info.videos} selected={selected} onSelect={setSelected} entry={marks[selected]}
@@ -144,11 +152,19 @@ function App() {
           upload={upload} uploading={uploading} setYoutube={setYoutube}
         />
       ) : (
+        <>
+        {(exam || practice) && (
+          <div className="msg info inst-wide row" style={{ justifyContent: 'space-between' }}>
+            <span>{t.rulesOnPhones}</span>
+            <button className="btn" style={{ height: 32, fontSize: 13 }} onClick={() => setTab('rules')}>{t.tabRules}</button>
+          </div>
+        )}
         <Run
           t={t} info={info} trainees={trainees} taps={taps} selected={selected} onSelect={setSelected}
           entry={marks[selected]} settings={info.settings} saveSettings={saveSettings}
           marks={marks} current={current} attempts={attempts} loadQuestion={loadQuestion} play={play} stop={stop} nextGroup={nextGroup} setOnline={setOnline}
         />
+        </>
       )}
     </div>
   );

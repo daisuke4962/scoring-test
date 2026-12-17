@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { PROTOCOL_VERSION, type JudgeResult, type Mark, type QuestionCue, type Side, type TapValue, type VideoInfo } from '@scoring-test/shared';
+import { PROTOCOL_VERSION, type PhoneExam, type PhonePractice, type PracticeQuestion, type RulesMode, type JudgeResult, type Mark, type QuestionCue, type Side, type TapValue, type VideoInfo } from '@scoring-test/shared';
 import { Socket } from '../src/ws';
 import { fmt, say, serverError, sideLabel, useLang, valueLabel, type Msg } from '../src/i18n';
 import { LangSelect } from '../src/LangSelect';
@@ -9,6 +9,7 @@ import { ResultView } from '../src/ResultView';
 import { Help } from '../src/Help';
 import { YouTubeClip } from '../src/youtube';
 import { keepScreenOn } from '../src/wakeLock';
+import { RulesPhone } from './RulesPhone';
 
 type Phase = 'join' | 'wait' | 'loading' | 'ready' | 'playing' | 'grace' | 'done' | 'result' | 'needsTap';
 interface LocalTap { time: number; side: Side; value: TapValue }
@@ -33,6 +34,11 @@ function App() {
   const [unlocked, setUnlocked] = useState(false);
   const [taps, setTaps] = useState<LocalTap[]>([]);
   const [outcome, setOutcome] = useState<{ marks: Mark[]; result: JudgeResult } | null>(null);
+  // The rules test takes the phone over while the instructor runs an exam or opens practice.
+  const [rulesMode, setRulesMode] = useState<RulesMode>('none');
+  const [exam, setExam] = useState<PhoneExam | null>(null);
+  const [practice, setPractice] = useState<PhonePractice | null>(null);
+  const [practiceSet, setPracticeSet] = useState<{ ref: string; runId: string; questions: PracticeQuestion[] } | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const ytHostRef = useRef<HTMLDivElement>(null);
   const ytRef = useRef<YouTubeClip | null>(null);
@@ -188,6 +194,15 @@ function App() {
           setVideo(msg.video);
           break;
         }
+        case 'rulesMode':
+          setRulesMode(msg.mode);
+          if (msg.mode !== 'exam') setExam(null);
+          if (msg.mode !== 'practice') setPractice(null);
+          if (msg.mode !== 'none') { clearGrace(); playWantedRef.current = null; pauseClip(); }
+          break;
+        case 'examPhone': setExam(msg.exam); break;
+        case 'practicePhone': setPractice(msg.practice); break;
+        case 'practiceSet': setPracticeSet({ ref: msg.ref, runId: msg.runId, questions: msg.questions }); break;
         case 'play': startPlay(msg.questionId); break;
         case 'stop': stopPlay(); break;
         case 'result':
@@ -208,6 +223,7 @@ function App() {
           playWantedRef.current = null;
           setJoined(false); setReleased(true); setConnected(false); setUnsent(0);
           setName(''); setVideo(null); setOutcome(null); setTaps([]); setError(null);
+          setRulesMode('none'); setExam(null); setPractice(null);
           setPhase('join');
           break;
       }
@@ -330,7 +346,7 @@ function App() {
     <div className="play">
       <div className="bar">
         <span><b>{joined ? name : 'Scoring Test'}</b> · {session}</span>
-        <span>{joined && last ? `${last.time.toFixed(2)}s ${sideLabel(t, last.side)} ${valueLabel(t, last.value)}` : joined ? t.phase[phase] : ''}</span>
+        <span>{joined && rulesMode !== 'none' ? '' : joined && last ? `${last.time.toFixed(2)}s ${sideLabel(t, last.side)} ${valueLabel(t, last.value)}` : joined ? t.phase[phase] : ''}</span>
         <span className="status">
           {muted && <button className="sound" onClick={unmute}>{t.soundOn}</button>}
           {unsent > 0 && <span className="unsent">{fmt(t.unsent, { n: unsent })}</span>}
@@ -339,7 +355,11 @@ function App() {
           <LangSelect lang={lang} setLang={setLang} label={t.language} />
         </span>
       </div>
-      <div className="arena">
+      {joined && rulesMode !== 'none' && (
+        <RulesPhone t={t} lang={lang} mode={rulesMode} exam={exam} practice={practice} practiceSet={practiceSet}
+          sock={sockRef.current} traineeId={traineeIdRef.current} />
+      )}
+      <div className="arena" style={joined && rulesMode !== 'none' ? { display: 'none' } : undefined}>
         <div className="stage">
           <video ref={videoRef} playsInline style={source === 'file' ? undefined : { display: 'none' }} />
           <div ref={ytHostRef} className="yt-host" style={source === 'yt' ? undefined : { display: 'none' }} />

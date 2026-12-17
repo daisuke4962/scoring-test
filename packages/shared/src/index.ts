@@ -1,13 +1,18 @@
 // Shared between the instructor server and the web clients: the wire protocol and judging.
 import type { JudgeResult, JudgeSettings, Mark, Question } from './judge.ts';
-import type { QuizBank, QuizImportResult, QuizProblem, QuizStatus } from './quiz.ts';
+import type { Discipline, Level, QuizBank, QuizImportResult, QuizProblem, QuizStatus } from './quiz.ts';
+import type { ExamInfo, ExamSettings, PhoneExam, PhonePractice, PracticeOpen, PracticeQuestion, PracticeRecord } from './quizexam.ts';
 
-export const PROTOCOL_VERSION = 6;
+/** What the phones show: the scoring test (the clips), or the rules test's exam or practice. */
+export type RulesMode = 'none' | 'exam' | 'practice';
+
+export const PROTOCOL_VERSION = 7;
 
 export * from './judge.ts';
 export * from './youtube.ts';
 export * from './quiz.ts';
 export * from './quizpaste.ts';
+export * from './quizexam.ts';
 
 export type Side = 'chung' | 'hong';
 export type TapValue = 1 | 2 | 3 | 'gj' | 'undo';
@@ -106,6 +111,12 @@ export type ClientMessage =
   | { type: 'tap'; id: string; questionId: string; side: Side; value: TapValue; videoTime: number; wallTime: number }
   | { type: 'ended'; questionId: string }
   | { type: 'ping' }         // any role: keeps a quiet connection honest (see ws.ts)
+  // trainee, rules test. `choice` is the place on the phone; the server knows which choice that is.
+  | { type: 'examAnswer'; id: string; examId: string; qid: string; choice: number }
+  | { type: 'examSubmit'; id: string; examId: string }
+  // `only` repeats just those questions (the ones this phone got wrong).
+  | { type: 'practiceStart'; ref: string; discipline: Discipline; level: Level | 'mixed'; count: number; only?: string[] }
+  | { type: 'practiceDone'; id: string; runId: string; answers: Record<string, number> }
   // instructor only
   | { type: 'setOnline'; on: boolean }
   | { type: 'setYoutube'; videoId: string; link: string }   // '' removes the link
@@ -124,10 +135,16 @@ export type ClientMessage =
   | { type: 'quizStatus'; id: string; status: QuizStatus }
   | { type: 'quizDelete'; ids: string[] }
   // A shared file ('import'), or the questions found in an AI's answer ('paste').
-  | { type: 'quizImport'; ref: string; data: unknown; source?: 'import' | 'paste' };
+  | { type: 'quizImport'; ref: string; data: unknown; source?: 'import' | 'paste' }
+  | { type: 'examStart'; settings: ExamSettings }
+  | { type: 'examClose' }      // no more answers: everyone's are final
+  | { type: 'examPublish' }    // show the answers on the phones
+  | { type: 'examEnd' }        // done with this exam: the phones go back to the scoring test
+  | { type: 'practiceOpen'; open: PracticeOpen }
+  | { type: 'practiceClose' };
 
 /** Problems the server reports. Clients turn the code into text in the viewer's language. */
-export type ErrorCode = 'version' | 'session' | 'loadError' | 'badYoutube';
+export type ErrorCode = 'version' | 'session' | 'loadError' | 'badYoutube' | 'rulesActive' | 'notEnough';
 
 /** Messages the server sends to clients. */
 export type ServerMessage =
@@ -141,6 +158,10 @@ export type ServerMessage =
   | { type: 'play'; questionId: string }
   | { type: 'stop' }
   | { type: 'released' }     // this group is done; the phone goes back to the join screen
+  | { type: 'rulesMode'; mode: RulesMode }
+  | { type: 'examPhone'; exam: PhoneExam }
+  | { type: 'practicePhone'; practice: PhonePractice }
+  | { type: 'practiceSet'; ref: string; runId: string; questions: PracticeQuestion[] }
   | ResultMessage
   // instructor only
   | { type: 'info'; session: string; appVersion: string; addresses: JoinAddress[]; videos: VideoInfo[]; settings: JudgeSettings; current: Question | null; group: number; online: boolean; tunnel: TunnelInfo }
@@ -153,4 +174,8 @@ export type ServerMessage =
   | { type: 'quiz'; bank: QuizBank }          // the question bank, on connecting and after every change
   | { type: 'quizSaved'; ref: string; id: string }
   | { type: 'quizRefused'; ref: string; problem: QuizProblem }
-  | { type: 'quizImported'; ref: string; result: QuizImportResult };
+  | { type: 'quizImported'; ref: string; result: QuizImportResult }
+  | { type: 'examInfo'; exam: ExamInfo | null }
+  | { type: 'practiceInfo'; open: PracticeOpen | null }
+  | { type: 'practiceRecords'; list: PracticeRecord[] }
+  | { type: 'practiceRecord'; record: PracticeRecord };

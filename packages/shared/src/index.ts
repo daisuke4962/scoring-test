@@ -1,6 +1,8 @@
 // Shared between the instructor server and the web clients: the wire protocol and judging.
 import type { JudgeResult, JudgeSettings, Mark, Question } from './judge.ts';
 import type { Discipline, Level, QuizBank, QuizImportResult, QuizProblem, QuizStatus } from './quiz.ts';
+import type { AiModel, AiOutcome, AiProblem, AiState, Provider } from './quizapi.ts';
+import type { PromptOptions } from './quizpaste.ts';
 import type { ExamInfo, ExamSettings, PhoneExam, PhonePractice, PracticeOpen, PracticeQuestion, PracticeRecord } from './quizexam.ts';
 
 /** What the phones show: the scoring test (the clips), or the rules test's exam or practice. */
@@ -13,6 +15,7 @@ export * from './youtube.ts';
 export * from './quiz.ts';
 export * from './quizpaste.ts';
 export * from './quizexam.ts';
+export * from './quizapi.ts';
 
 export type Side = 'chung' | 'hong';
 export type TapValue = 1 | 2 | 3 | 'gj' | 'undo';
@@ -141,7 +144,14 @@ export type ClientMessage =
   | { type: 'examPublish' }    // show the answers on the phones
   | { type: 'examEnd' }        // done with this exam: the phones go back to the scoring test
   | { type: 'practiceOpen'; open: PracticeOpen }
-  | { type: 'practiceClose' };
+  | { type: 'practiceClose' }
+  // making questions through an AI company's API (this PC only)
+  | { type: 'aiChoose'; provider: Provider; model: string | null; baseUrl?: string }
+  | { type: 'aiSetKey'; ref: string; provider: Provider; key: string }
+  | { type: 'aiDeleteKey'; provider: Provider }
+  | { type: 'aiListModels'; ref: string; provider: Provider }
+  | { type: 'aiRun'; ref: string; provider: Provider; model: string; options: PromptOptions; source: { pdf?: { name: string; data: string }; text?: string } }
+  | { type: 'aiCancel'; ref: string };
 
 /** Problems the server reports. Clients turn the code into text in the viewer's language. */
 export type ErrorCode = 'version' | 'session' | 'loadError' | 'badYoutube' | 'rulesActive' | 'notEnough';
@@ -178,4 +188,9 @@ export type ServerMessage =
   | { type: 'examInfo'; exam: ExamInfo | null }
   | { type: 'practiceInfo'; open: PracticeOpen | null }
   | { type: 'practiceRecords'; list: PracticeRecord[] }
-  | { type: 'practiceRecord'; record: PracticeRecord };
+  | { type: 'practiceRecord'; record: PracticeRecord }
+  | { type: 'aiState'; state: AiState }
+  | { type: 'aiModels'; ref: string; provider: Provider; models: AiModel[] }
+  | { type: 'aiProgress'; ref: string; chars: number; seconds: number }
+  | { type: 'aiDone'; ref: string; outcome: AiOutcome }
+  | { type: 'aiFailed'; ref: string; problem: AiProblem; detail?: string };

@@ -8,7 +8,7 @@ import { NumberField } from '../src/NumberField';
 
 // The request's settings are remembered on this PC: the same instructor makes batch after batch.
 const KEY = 'st.quizPrompt';
-interface Saved { discipline: Discipline; counts: Record<Level, number>; edition: string; scope: string }
+export interface Saved { discipline: Discipline; counts: Record<Level, number>; edition: string; scope: string }
 function loadSaved(): Saved {
   const fallback: Saved = { discipline: 'kyorugi', counts: { basic: 10, standard: 5, hard: 0 }, edition: '', scope: '' };
   try {
@@ -23,6 +23,72 @@ function loadSaved(): Saved {
   } catch { return fallback; }
 }
 
+/** The request's settings, shared by copy-and-paste and the API, and remembered on this PC. */
+export function usePromptSettings() {
+  const [s, setS] = useState<Saved>(loadSaved);
+  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* not remembered */ } }, [s]);
+  return [s, setS] as const;
+}
+
+/** Discipline, edition, how many of each level, and the part of the rules to draw from. */
+export function PromptFields({ t, s, setS }: { t: Dict; s: Saved; setS: (f: (v: Saved) => Saved) => void }) {
+  const q = t.quiz, a = q.ai;
+  const total = s.counts.basic + s.counts.standard + s.counts.hard;
+  const setCount = (l: Level, n: number) => setS(v => ({ ...v, counts: { ...v.counts, [l]: n } }));
+  return (
+    <>
+      <div className="quiz-meta">
+        <label className="field-label"><span className="status">{q.discipline}</span>
+          <select className="sel" value={s.discipline} onChange={e => setS(v => ({ ...v, discipline: e.target.value as Discipline }))}>
+            {DISCIPLINES.map(d => <option key={d} value={d}>{q[d]}</option>)}
+          </select>
+        </label>
+        <label className="field-label"><span className="status">{q.edition}</span>
+          <input className="field quiz-input" value={s.edition} maxLength={200} placeholder={q.editionPlaceholder}
+            onChange={e => setS(v => ({ ...v, edition: e.target.value }))} />
+        </label>
+      </div>
+      <div className="status">{a.editionHelp}</div>
+      <div className="row quiz-counts">
+        {LEVELS.map(l => (
+          <label key={l} className="row" style={{ gap: 6 }}>
+            <span>{q[l]}</span>
+            <NumberField value={s.counts[l]} min={0} max={50} step={1} label={q[l]} onCommit={n => setCount(l, Math.round(n))} />
+          </label>
+        ))}
+        <b>{fmt(a.total, { n: total })}</b>
+      </div>
+      {total === 0 && <div className="msg info">{a.none}</div>}
+      {total > PROMPT_SOFT_MAX && <div className="msg info">{fmt(a.tooMany, { max: PROMPT_SOFT_MAX })}</div>}
+      <label className="field-label"><span className="status">{a.scope}</span>
+        <input className="field quiz-input" value={s.scope} maxLength={300} placeholder={a.scopePlaceholder}
+          onChange={e => setS(v => ({ ...v, scope: e.target.value }))} />
+      </label>
+    </>
+  );
+}
+
+/** What reading the questions in gave: counts, the ones that could not be used, and what next. */
+export function ImportResult({ t, r, truncated, onReview }: { t: Dict; r: QuizImportResult; truncated: boolean; onReview: () => void }) {
+  const q = t.quiz, a = q.ai;
+  return (
+    <>
+      <div className="msg info pre-line">
+        {fmt(a.result, { added: r.added, duplicates: r.duplicates, invalid: r.invalid.length })}
+        {r.invalid.slice(0, 10).map(bad => '\n' + fmt(q.invalidAt, { n: bad.index + 1, why: q.problems[bad.problem] })).join('')}
+        {r.invalid.length > 10 ? '\n…' : ''}
+      </div>
+      {truncated && <div className="msg err">{a.truncated}</div>}
+      {r.added > 0 && (
+        <>
+          <div className="status">{a.reviewHelp}</div>
+          <div className="row"><button className="btn" onClick={onReview}>{a.review}</button></div>
+        </>
+      )}
+    </>
+  );
+}
+
 let refSeq = 0;
 
 /** Copy-and-paste with any chat AI: build the request, then read the answer back into drafts. */
@@ -33,8 +99,7 @@ export function AiPaste({ t, lang, bank, send, replies, onClose, onReview }: {
 }) {
   const q = t.quiz;
   const a = q.ai;
-  const [s, setS] = useState<Saved>(loadSaved);
-  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* not remembered */ } }, [s]);
+  const [s, setS] = usePromptSettings();
   const total = s.counts.basic + s.counts.standard + s.counts.hard;
   const prompt = useMemo(
     () => buildPrompt({ ...s, lang: lang === 'ja' ? 'ja' : 'en' }, bank.items),
@@ -88,8 +153,6 @@ export function AiPaste({ t, lang, bank, send, replies, onClose, onReview }: {
     if (r.added) setAnswer('');
   }, [ref, replies]);
 
-  const setCount = (l: Level, n: number) => setS(v => ({ ...v, counts: { ...v.counts, [l]: n } }));
-
   return (
     <div className="card quiz-editor">
       <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -99,33 +162,7 @@ export function AiPaste({ t, lang, bank, send, replies, onClose, onReview }: {
       <div className="status">{a.intro}</div>
 
       <h3 className="quiz-step">{a.step1}</h3>
-      <div className="quiz-meta">
-        <label className="field-label"><span className="status">{q.discipline}</span>
-          <select className="sel" value={s.discipline} onChange={e => setS(v => ({ ...v, discipline: e.target.value as Discipline }))}>
-            {DISCIPLINES.map(d => <option key={d} value={d}>{q[d]}</option>)}
-          </select>
-        </label>
-        <label className="field-label"><span className="status">{q.edition}</span>
-          <input className="field quiz-input" value={s.edition} maxLength={200} placeholder={q.editionPlaceholder}
-            onChange={e => setS(v => ({ ...v, edition: e.target.value }))} />
-        </label>
-      </div>
-      <div className="status">{a.editionHelp}</div>
-      <div className="row quiz-counts">
-        {LEVELS.map(l => (
-          <label key={l} className="row" style={{ gap: 6 }}>
-            <span>{q[l]}</span>
-            <NumberField value={s.counts[l]} min={0} max={50} step={1} label={q[l]} onCommit={n => setCount(l, Math.round(n))} />
-          </label>
-        ))}
-        <b>{fmt(a.total, { n: total })}</b>
-      </div>
-      {total === 0 && <div className="msg info">{a.none}</div>}
-      {total > PROMPT_SOFT_MAX && <div className="msg info">{fmt(a.tooMany, { max: PROMPT_SOFT_MAX })}</div>}
-      <label className="field-label"><span className="status">{a.scope}</span>
-        <input className="field quiz-input" value={s.scope} maxLength={300} placeholder={a.scopePlaceholder}
-          onChange={e => setS(v => ({ ...v, scope: e.target.value }))} />
-      </label>
+      <PromptFields t={t} s={s} setS={setS} />
 
       <h3 className="quiz-step">{a.step2}</h3>
       <textarea ref={promptRef} className="field quiz-area mono quiz-prompt" rows={8} readOnly value={prompt} />
@@ -146,22 +183,7 @@ export function AiPaste({ t, lang, bank, send, replies, onClose, onReview }: {
         <button className="btn primary" disabled={!answer.trim() || !!ref} onClick={read}>{a.read}</button>
       </div>
       {notFound && <div className="msg err">{a.notFound}</div>}
-      {result && (
-        <>
-          <div className="msg info pre-line">
-            {fmt(a.result, { added: result.r.added, duplicates: result.r.duplicates, invalid: result.r.invalid.length })}
-            {result.r.invalid.slice(0, 10).map(bad => '\n' + fmt(q.invalidAt, { n: bad.index + 1, why: q.problems[bad.problem] })).join('')}
-            {result.r.invalid.length > 10 ? '\n…' : ''}
-          </div>
-          {result.truncated && <div className="msg err">{a.truncated}</div>}
-          {result.r.added > 0 && (
-            <>
-              <div className="status">{a.reviewHelp}</div>
-              <div className="row"><button className="btn" onClick={onReview}>{a.review}</button></div>
-            </>
-          )}
-        </>
-      )}
+      {result && <ImportResult t={t} r={result.r} truncated={result.truncated} onReview={onReview} />}
     </div>
   );
 }

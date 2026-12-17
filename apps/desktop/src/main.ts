@@ -3,7 +3,7 @@
 //
 // Two things the shell has to get right, because nobody is watching a terminal any more:
 // a problem must appear in a window, and the log must survive for the phone call afterwards.
-import { app, BrowserWindow, dialog, Menu, shell } from 'electron';
+import { app, BrowserWindow, dialog, Menu, safeStorage, shell } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import { appendFileSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -246,6 +246,14 @@ async function main() {
   (globalThis as { __stFatal?: (e: Error) => void }).__stFatal = fatal;
 
   await app.whenReady();
+  // API keys for making questions are kept encrypted for this Windows user. The server uses this
+  // when it is there, and Windows DPAPI through PowerShell when it runs without the desktop shell.
+  if (safeStorage.isEncryptionAvailable()) {
+    (globalThis as { __stProtect?: { encrypt(s: string): string; decrypt(d: string): string } }).__stProtect = {
+      encrypt: s => safeStorage.encryptString(s).toString('base64'),
+      decrypt: d => safeStorage.decryptString(Buffer.from(d, 'base64')),
+    };
+  }
   Menu.setApplicationMenu(buildMenu());
   updates();
 

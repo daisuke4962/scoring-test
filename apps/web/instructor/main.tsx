@@ -1,6 +1,6 @@
 import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { PROTOCOL_VERSION, type Attempt, type ClientMessage, type JudgeSettings, type Mark, type Question, type ExamInfo, type PracticeOpen, type PracticeRecord, type QuizBank, type QuizImportResult, type QuizProblem, type TapRecord, type TraineeInfo } from '@scoring-test/shared';
+import { PROTOCOL_VERSION, type Attempt, type ClientMessage, type JudgeSettings, type Mark, type Question, type AiState, type ExamInfo, type PracticeOpen, type PracticeRecord, type QuizBank, type QuizImportResult, type QuizProblem, type TapRecord, type TraineeInfo } from '@scoring-test/shared';
 import { Socket } from '../src/ws';
 import { say, serverError, useLang, type Msg } from '../src/i18n';
 import { LangSelect } from '../src/LangSelect';
@@ -8,6 +8,7 @@ import { Help } from '../src/Help';
 import { Author } from './Author';
 import { Run } from './Run';
 import { Rules } from './Rules';
+import type { AiReply } from './AiApi';
 import type { Info, MarksEntry } from './types';
 
 type Tab = 'author' | 'run' | 'rules';
@@ -37,6 +38,8 @@ function App() {
   const [exam, setExam] = useState<ExamInfo | null>(null);
   const [practice, setPractice] = useState<PracticeOpen | null>(null);
   const [records, setRecords] = useState<PracticeRecord[]>([]);
+  const [ai, setAi] = useState<AiState | null>(null);
+  const [aiReplies, setAiReplies] = useState<Record<string, AiReply>>({});
   const sockRef = useRef<Socket | null>(null);
 
   useEffect(() => {
@@ -68,6 +71,11 @@ function App() {
         case 'practiceInfo': setPractice(msg.open); break;
         case 'practiceRecords': setRecords(msg.list); break;
         case 'practiceRecord': setRecords(list => [...list, msg.record]); break;
+        case 'aiState': setAi(msg.state); break;
+        case 'aiModels': setAiReplies(r => ({ ...r, [msg.ref]: { models: msg.models } })); break;
+        case 'aiProgress': setAiReplies(r => ({ ...r, [msg.ref]: { ...r[msg.ref], progress: { chars: msg.chars, seconds: msg.seconds } } })); break;
+        case 'aiDone': setAiReplies(r => ({ ...r, [msg.ref]: { ...r[msg.ref], outcome: msg.outcome } })); break;
+        case 'aiFailed': setAiReplies(r => ({ ...r, [msg.ref]: { ...r[msg.ref], problem: msg.problem, detail: msg.detail } })); break;
       }
     });
     sock.start();
@@ -144,7 +152,7 @@ function App() {
         <div className="status inst-wide"><span className={'dot' + (connected ? ' on' : '')} />{connected ? t.connected : t.connecting}</div>
       ) : tab === 'rules' ? (
         <Rules t={t} lang={lang} bank={quizBank} send={send} replies={quizReplies}
-          info={info} exam={exam} practice={practice} records={records} setOnline={setOnline} />
+          info={info} exam={exam} practice={practice} records={records} setOnline={setOnline} ai={ai} aiReplies={aiReplies} />
       ) : tab === 'author' ? (
         <Author
           t={t} videos={info.videos} selected={selected} onSelect={setSelected} entry={marks[selected]}

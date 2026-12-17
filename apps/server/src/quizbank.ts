@@ -102,8 +102,8 @@ export class QuizStore {
   }
 
   /** Questions from a shared file, or from an AI's answer: an AI's must name their article. */
-  import(raw: unknown, source: 'import' | 'paste'): QuizImportResult {
-    const { items, result } = importItems(raw, this.data.items, newId, now(), { source, requireArticle: source === 'paste' });
+  import(raw: unknown, source: 'import' | 'paste' | 'api'): QuizImportResult {
+    const { items, result } = importItems(raw, this.data.items, newId, now(), { source, requireArticle: source !== 'import' });
     if (items.length) { this.data.items.push(...items); this.save(); }
     return result;
   }

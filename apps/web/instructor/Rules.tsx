@@ -6,10 +6,11 @@ import {
 } from '@scoring-test/shared';
 import { fmt, type Dict, type Lang } from '../src/i18n';
 import { AiPaste } from './AiPaste';
+import { AiApi, type AiReply } from './AiApi';
 import { Exam } from './Exam';
 import { Practice } from './Practice';
 import type { Info } from './types';
-import type { ExamInfo, PracticeOpen, PracticeRecord } from '@scoring-test/shared';
+import type { AiState, ExamInfo, PracticeOpen, PracticeRecord } from '@scoring-test/shared';
 
 type Sub = 'bank' | 'exam' | 'practice';
 function loadSub(): Sub {
@@ -68,6 +69,8 @@ interface Props {
   replies: Record<string, { id?: string; problem?: QuizProblem; result?: QuizImportResult }>;
 }
 interface RulesProps extends Props {
+  ai: AiState | null;
+  aiReplies: Record<string, AiReply>;
   info: Info;
   exam: ExamInfo | null;
   practice: PracticeOpen | null;
@@ -76,7 +79,7 @@ interface RulesProps extends Props {
 }
 
 /** The rules test: the question bank, the exam, and practice. */
-export function Rules({ t, lang, bank, send, replies, info, exam, practice, records, setOnline }: RulesProps) {
+export function Rules({ t, lang, bank, send, replies, info, exam, practice, records, setOnline, ai, aiReplies }: RulesProps) {
   const q = t.quiz;
   const [sub, setSubState] = useState<Sub>(loadSub);
   function setSub(s: Sub) { setSubState(s); try { localStorage.setItem('st.rulesSub', s); } catch { /* not remembered */ } }
@@ -101,14 +104,14 @@ export function Rules({ t, lang, bank, send, replies, info, exam, practice, reco
           ))}
         </div>
       </div>
-      {sub === 'bank' && <Bank t={t} lang={lang} bank={bank} send={send} replies={replies} />}
+      {sub === 'bank' && <Bank t={t} lang={lang} bank={bank} send={send} replies={replies} ai={ai} aiReplies={aiReplies} />}
       {sub === 'exam' && <Exam t={t} lang={lang} info={info} bank={bank} exam={exam} practice={practice} send={send} setOnline={setOnline} />}
       {sub === 'practice' && <Practice t={t} lang={lang} info={info} bank={bank} exam={exam} open={practice} records={records} send={send} setOnline={setOnline} />}
     </>
   );
 }
 
-function Bank({ t, lang, bank, send, replies }: Props & { bank: QuizBank }) {
+function Bank({ t, lang, bank, send, replies, ai, aiReplies }: Props & { bank: QuizBank; ai: AiState | null; aiReplies: Record<string, AiReply> }) {
   const q = t.quiz;
   const [discipline, setDiscipline] = useState<Discipline | 'all'>('all');
   const [level, setLevel] = useState<Level | 'all'>('all');
@@ -153,7 +156,7 @@ function Bank({ t, lang, bank, send, replies }: Props & { bank: QuizBank }) {
       const next = new Set([...p].filter(id => ids.has(id)));
       return next.size === p.size ? p : next;
     });
-    if (open && open !== 'new' && open !== 'ai' && !items.some(x => x.id === open)) setOpen(null);
+    if (open && open !== 'new' && open !== 'ai' && open !== 'api' && !items.some(x => x.id === open)) setOpen(null);
   }, [items, open]);
 
   // The answer to an import.
@@ -263,7 +266,11 @@ function Bank({ t, lang, bank, send, replies }: Props & { bank: QuizBank }) {
           <AiPaste t={t} lang={lang} bank={bank} send={send} replies={replies} onClose={() => setOpen(null)}
             onReview={() => { setDiscipline('all'); setLevel('all'); setStatus('draft'); setLangFilter('all'); setSearch(''); setOpen(null); }} />
         )}
-        {open && open !== 'ai' && (
+        {open === 'api' && (
+          <AiApi t={t} lang={lang} bank={bank} ai={ai} replies={aiReplies} send={send} onClose={() => setOpen(null)}
+            onReview={() => { setDiscipline('all'); setLevel('all'); setStatus('draft'); setLangFilter('all'); setSearch(''); setOpen(null); }} />
+        )}
+        {open && open !== 'ai' && open !== 'api' && (
           <Editor key={open} t={t} lang={lang} bank={bank} item={open === 'new' ? null : items.find(x => x.id === open) ?? null}
             send={send} replies={replies} onClose={() => setOpen(null)} onCreated={id => setOpen(id)} />
         )}
@@ -273,6 +280,7 @@ function Bank({ t, lang, bank, send, replies }: Props & { bank: QuizBank }) {
             <h2>{q.bank} <span className="muted">· {fmt(q.counts, counts)}</span></h2>
             <div className="row">
               <button className="btn" style={{ height: 36, fontSize: 13 }} onClick={() => setOpen('ai')}>{q.ai.open}</button>
+              <button className="btn" style={{ height: 36, fontSize: 13 }} onClick={() => setOpen('api')}>{q.apiMake.open}</button>
               <button className="btn primary" style={{ height: 36, fontSize: 13 }} onClick={() => setOpen('new')}>{q.newQuestion}</button>
             </div>
           </div>

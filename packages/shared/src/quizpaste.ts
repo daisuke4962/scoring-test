@@ -8,6 +8,8 @@ export interface PromptOptions {
   edition: string;          // the name of the rules document the instructor attaches
   scope: string;            // optional: which chapter or articles to draw from
   lang: 'ja' | 'en';        // the language the request is written in (the questions are always both)
+  /** The rules come as text after the request, not as an attached file (API with pasted text). */
+  textBelow?: boolean;
 }
 
 /** At most this many existing questions are listed in a request, so it stays short. */
@@ -39,19 +41,21 @@ export function buildPrompt(o: PromptOptions, bank: QuizItem[]): string {
   const edition = o.edition.trim();
   const scope = o.scope.trim();
 
+  const below = !!o.textBelow;
   if (o.lang === 'ja') {
+    const doc = below ? '下の「規則の文章」' : '添付した文書';
     const name = o.discipline === 'kyorugi' ? 'キョルギ（組手）' : 'プムセ（型）';
     return [
       `テコンドーの審判講習で使う、ルールの三択問題を作ってください。`,
-      `添付した世界テコンドー（WT）の規則の文書${edition ? `「${edition}」` : ''}だけを根拠にして、${name}の問題を${total}問作ってください。`,
+      `${below ? 'このあとに貼った' : '添付した'}世界テコンドー（WT）の規則の文書${edition ? `「${edition}」` : ''}だけを根拠にして、${name}の問題を${total}問作ってください。`,
       `内訳：基本 ${o.counts.basic} 問、標準 ${o.counts.standard} 問、難しい ${o.counts.hard} 問。`,
       ...(scope ? [`問題にする範囲：${scope}`] : []),
       ``,
       `決まり：`,
-      `- 添付した文書に書かれていることだけを問う。文書にないこと、推測、古い版の規則は使わない。文書を読めないときは、問題を作らずにそう伝える。`,
+      `- ${doc}に書かれていることだけを問う。文書にないこと、推測、古い版の規則は使わない。文書を読めないときは、問題を作らずにそう伝える。`,
       `- 規則の文章をそのまま写さず、自分の言葉に言い換えて問題にする。`,
       `- 各問に、根拠になる条文の番号（article）を必ず付ける。`,
-      `- 選択肢はちょうど3つで、正解は1つだけ。ほかの2つは、ありそうだが文書から見て明らかに誤りのものにする。`,
+      `- 選択肢はちょうど3つで、正解は1つだけ。ほかの2つは、ありそうだが${doc}から見て明らかに誤りのものにする。`,
       `- 正解の位置（A・B・C）が偏らないようにする。answer には正解の位置を "A" "B" "C" のどれかで書く。`,
       `- 日本語（ja）と英語（en）の両方を書く。意味を同じにし、選択肢の順番も同じにする。審判用語（Chung、Hong、Gam-jeom など）は英語ではそのまま、日本語ではカタカナで書く。`,
       `- 解説（why）は1〜3文で、なぜその答えになるかを書く。`,
@@ -64,18 +68,19 @@ export function buildPrompt(o: PromptOptions, bank: QuizItem[]): string {
     ].join('\n');
   }
 
+  const doc = below ? 'the rules text below' : 'the attached document';
   const name = o.discipline === 'kyorugi' ? 'Kyorugi (sparring)' : 'Poomsae (forms)';
   return [
     `Please write three-choice questions on the rules, for a Taekwondo referee seminar.`,
-    `Using only the attached World Taekwondo (WT) rules document${edition ? ` "${edition}"` : ''}, write ${total} questions on ${name}.`,
+    `Using only the ${below ? 'World Taekwondo (WT) rules text given below' : 'attached World Taekwondo (WT) rules document'}${edition ? ` "${edition}"` : ''}, write ${total} questions on ${name}.`,
     `Of these: ${o.counts.basic} basic, ${o.counts.standard} standard, ${o.counts.hard} hard.`,
     ...(scope ? [`Draw the questions from: ${scope}`] : []),
     ``,
     `Rules:`,
-    `- Ask only about what the attached document says. Nothing from outside it, no guesses, no older editions. If you cannot read the document, say so and write no questions.`,
+    `- Ask only about what ${doc} says. Nothing from outside it, no guesses, no older editions. If you cannot read the document, say so and write no questions.`,
     `- Do not copy the wording of the rules: put each question in your own words.`,
     `- Give every question the number of the article it rests on ("article").`,
-    `- Exactly three choices, exactly one correct. Make the other two plausible but clearly wrong by the document.`,
+    `- Exactly three choices, exactly one correct. Make the other two plausible but clearly wrong by ${doc}.`,
     `- Spread the correct answer across A, B and C. Write "answer" as "A", "B" or "C".`,
     `- Write every question in both Japanese ("ja") and English ("en"), with the same meaning and the choices in the same order. Keep official terms (Chung, Hong, Gam-jeom) as they are in English, and in katakana in Japanese.`,
     `- "why": one to three sentences on why the answer is right.`,

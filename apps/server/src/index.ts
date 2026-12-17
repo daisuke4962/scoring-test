@@ -15,8 +15,10 @@ import { safeFileName, withSuffix } from './filename.ts';
 import { Tunnel, viaTunnel, type TunnelStatus } from './tunnel.ts';
 import { QuizStore } from './quizbank.ts';
 import { Rules, type Phone } from './rules.ts';
+import { AiError, AiKeys, generate, listModels } from './aiapi.ts';
 import {
-  DEFAULT_SETTINGS, PROTOCOL_VERSION, judge, normalize, parseYoutubeId,
+  DEFAULT_SETTINGS, PDF_MAX_BYTES, PROTOCOL_VERSION, PROVIDERS, TEXT_MAX_CHARS, buildPrompt, extractQuestions, fillDefaults, judge, normalize, parseYoutubeId,
+  type PromptOptions, type Provider,
   type Attempt, type ClientMessage, type JoinAddress, type JudgeSettings, type Mark, type Question,
   type ResultMessage, type ServerMessage, type Tap, type TapValue, type TraineeInfo, type TunnelInfo, type VideoInfo,
 } from '@scoring-test/shared';
@@ -109,6 +111,61 @@ const STARTED = new Date();
 // Local time in the name, so the file is easy to find later; the time inside stays unambiguous.
 const STAMP = new Date(STARTED.getTime() - STARTED.getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace(/[:T]/g, '-');
 const SESSION_FILE = join(SESSION_DIR, `${STAMP}-${SESSION}.json`);
+
+// Making questions through an AI company's API with the instructor's own key.
+const aiKeys = new AiKeys(join(DATA_DIR, 'quiz', 'ai.json'));
+const aiRuns = new Map<string, AbortController>();
+function pushAi() { broadcastInstructors({ type: 'aiState', state: aiKeys.state() }); }
+const aiFail = (err: unknown) => err instanceof AiError
+  ? { problem: err.problem, detail: err.detail || undefined }
+  : { problem: 'other' as const, detail: String((err as Error)?.message ?? err).slice(0, 200) };
+/** `fresh`: the key was just entered, so one the company turns down is not kept. */
+async function aiModels(ws: WebSocket, ref: string, provider: Provider, fresh = false) {
+  try {
+    const models = await listModels(aiKeys, provider);
+    send(ws, { type: 'aiModels', ref, provider, models });
+  } catch (err) {
+    if (fresh && err instanceof AiError && err.problem === 'badKey') aiKeys.deleteKey(provider);
+    send(ws, { type: 'aiFailed', ref, ...aiFail(err) });
+  }
+  pushAi();
+}
+async function aiRun(ws: WebSocket, msg: Extract<ClientMessage, { type: 'aiRun' }>) {
+  const ref = String(msg.ref);
+  if (aiRuns.size) { send(ws, { type: 'aiFailed', ref, problem: 'other', detail: 'busy' }); return; }
+  const discipline = msg.options?.discipline === 'poomsae' ? 'poomsae' : 'kyorugi';
+  const pdf = msg.source?.pdf && typeof msg.source.pdf.data === 'string' ? msg.source.pdf : undefined;
+  const text = typeof msg.source?.text === 'string' ? msg.source.text.slice(0, TEXT_MAX_CHARS) : undefined;
+  if (pdf && pdf.data.length * 0.75 > PDF_MAX_BYTES) { send(ws, { type: 'aiFailed', ref, problem: 'tooLarge' }); return; }
+  const options = { ...msg.options, discipline, textBelow: !pdf && !!text } as PromptOptions;
+  const prompt = buildPrompt(options, quiz.bank.items);
+  const ctl = new AbortController();
+  aiRuns.set(ref, ctl);
+  const started = Date.now();
+  let lastProgress = 0;
+  console.log(`question bank: asking ${msg.provider} (${msg.model}) for questions${pdf ? `, PDF ${Math.round(pdf.data.length * 0.75 / 1024)} KB` : text ? `, ${text.length} characters of rules` : ''}`);
+  try {
+    const out = await generate(aiKeys, msg.provider, String(msg.model), prompt, { pdf, text }, discipline, ctl.signal, chars => {
+      const now = Date.now();
+      if (now - lastProgress < 700) return;
+      lastProgress = now;
+      send(ws, { type: 'aiProgress', ref, chars, seconds: Math.round((now - started) / 1000) });
+    });
+    const found = extractQuestions(out.text);
+    if (!found.questions.length) throw new AiError('nothing', out.text.slice(0, 300));
+    const result = quiz.import(fillDefaults(found.questions, discipline, String(msg.options?.edition ?? '')), 'api');
+    if (result.added) pushQuiz();
+    const usage = out.usage;
+    console.log(`question bank (from ${msg.provider} API): added ${result.added}, ${result.duplicates} already there, ${result.invalid.length} unreadable${usage ? `; tokens in ${usage.input}, out ${usage.output}` : ''}`);
+    send(ws, { type: 'aiDone', ref, outcome: { result, usage, truncated: out.truncated || found.truncated, model: String(msg.model) } });
+  } catch (err) {
+    const f = aiFail(err);
+    console.log(`question bank: ${msg.provider} API did not give questions (${f.problem})`);
+    send(ws, { type: 'aiFailed', ref, ...f });
+  } finally {
+    aiRuns.delete(ref);
+  }
+}
 
 // The rules test: exams and practice, which take the phones over while they run.
 const asPhone = (t: TraineeConn): Phone => ({
@@ -357,6 +414,7 @@ wss.on('connection', (ws, req) => {
           send(ws, { type: 'attempts', list: attempts });
           send(ws, { type: 'quiz', bank: quiz.bank });
           rules.greetInstructor(m => send(ws, m));
+          send(ws, { type: 'aiState', state: aiKeys.state() });
         });
         pushTrainees();
         return;
@@ -506,6 +564,26 @@ wss.on('connection', (ws, req) => {
         case 'examEnd': rules.end(); break;
         case 'practiceOpen': rules.openPractice(msg.open); break;
         case 'practiceClose': rules.closePractice(); break;
+        case 'aiChoose':
+          if (PROVIDERS.includes(msg.provider)) { aiKeys.choose(msg.provider, typeof msg.model === 'string' ? msg.model : null, typeof msg.baseUrl === 'string' ? msg.baseUrl : undefined); pushAi(); }
+          break;
+        case 'aiSetKey': {
+          if (!PROVIDERS.includes(msg.provider) || typeof msg.key !== 'string' || !msg.key.trim()) break;
+          try { aiKeys.setKey(msg.provider, msg.key.slice(0, 500)); } catch { send(ws, { type: 'aiFailed', ref: String(msg.ref), problem: 'cannotSave' }); break; }
+          console.log(`question bank: an API key for ${msg.provider} was saved`);
+          void aiModels(ws, String(msg.ref), msg.provider, true);
+          break;
+        }
+        case 'aiDeleteKey':
+          if (PROVIDERS.includes(msg.provider)) { aiKeys.deleteKey(msg.provider); console.log(`question bank: the API key for ${msg.provider} was removed`); pushAi(); }
+          break;
+        case 'aiListModels':
+          if (PROVIDERS.includes(msg.provider)) void aiModels(ws, String(msg.ref), msg.provider);
+          break;
+        case 'aiRun':
+          if (PROVIDERS.includes(msg.provider)) void aiRun(ws, msg);
+          break;
+        case 'aiCancel': aiRuns.get(String(msg.ref))?.abort('cancel'); break;
         case 'quizAccept': quiz.accept(); pushQuiz(); break;
         case 'quizSetChecker': quiz.setChecker(msg.name); pushQuiz(); break;
         case 'quizSave': {

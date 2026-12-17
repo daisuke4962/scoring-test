@@ -160,3 +160,31 @@ table.taps td.n{text-align:right}
 .yt-link{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:12px;margin-top:4px}
 .yt-link .field{height:38px;font-size:14px}
 .tunnel-url{font-size:13px;word-break:break-all;color:var(--fg)}
+
+/* instructor: the rules test's question bank */
+.inst-head .seg{flex:0 1 480px}
+.notice-card{max-width:720px;justify-self:center}
+.notice-card .steps{font-size:14px}
+.pre-line{white-space:pre-line}
+.pill.chk{background:#1b2b47;color:#8cb8ff}
+.pill.rest{background:#2a2410;color:var(--gj-fg)}
+.unsaved-tag{color:#ffd28a;text-transform:none;letter-spacing:0}
+.quiz-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.quiz-row{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start;padding:8px 10px;border-radius:10px;background:var(--panel)}
+.quiz-row.open{outline:2px solid var(--chung);outline-offset:-2px;background:#1b2b47}
+.quiz-row input[type=checkbox]{margin-top:4px}
+.quiz-open{display:flex;flex-direction:column;gap:4px;text-align:left;min-width:0;font-size:13px}
+.quiz-open:focus-visible{outline:2px solid #8cb8ff;outline-offset:2px;border-radius:6px}
+.quiz-tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px}
+.quiz-q{font-size:14px;line-height:1.5;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.quiz-by{font-size:12px}
+.quiz-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}
+.quiz-input{height:38px;font-size:14px}
+.quiz-area{height:auto;padding:8px 12px;font-size:14px;line-height:1.5;resize:vertical;font-family:inherit;-webkit-user-select:text;user-select:text}
+.quiz-langs{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.quiz-lang{border:1px solid var(--line);border-radius:12px;padding:10px 12px 12px;margin:0;display:flex;flex-direction:column;gap:8px;min-width:0}
+.quiz-lang legend{font-size:12px;color:var(--muted);padding:0 4px}
+.quiz-choice{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:center}
+.quiz-correct{display:flex;align-items:center;gap:4px;font-size:13px;cursor:pointer}
+.quiz-status{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:12px}
+.sel.sm.quiz-filter{width:150px}

@@ -13,6 +13,7 @@ import QRCode from 'qrcode';
 import { createSocket } from 'node:dgram';
 import { safeFileName, withSuffix } from './filename.ts';
 import { Tunnel, viaTunnel, type TunnelStatus } from './tunnel.ts';
+import { QuizStore } from './quizbank.ts';
 import {
   DEFAULT_SETTINGS, PROTOCOL_VERSION, judge, normalize, parseYoutubeId,
   type Attempt, type ClientMessage, type JoinAddress, type JudgeSettings, type Mark, type Question,
@@ -40,6 +41,8 @@ const APP_VERSION = process.env.ST_APP_VERSION
 // The tunnel program. The installer carries it; run from source, it is expected in apps/desktop/vendor.
 const CLOUDFLARED = process.env.ST_CLOUDFLARED || join(ROOT, 'apps', 'desktop', 'vendor', 'cloudflared.exe');
 for (const dir of [VIDEO_DIR, MARKS_DIR, SESSION_DIR]) mkdirSync(dir, { recursive: true });
+// The rules quiz's question bank, beside the clips and the records.
+const quiz = new QuizStore(join(DATA_DIR, 'quiz'));
 
 // A 4-digit session code: phones must present it to join.
 const SESSION = String(Math.floor(1000 + Math.random() * 9000));
@@ -176,6 +179,7 @@ function clearPresses() { tapsBy.clear(); tapIdsBy.clear(); results.clear(); }
 function publicTrainees(): TraineeInfo[] {
   return [...trainees.values()].map(({ ws, ...t }) => t);
 }
+function pushQuiz() { broadcastInstructors({ type: 'quiz', bank: quiz.bank }); }
 function pushTrainees() { broadcastInstructors({ type: 'trainees', list: publicTrainees() }); }
 
 async function joinAddresses(): Promise<JoinAddress[]> {
@@ -336,7 +340,7 @@ wss.on('connection', (ws, req) => {
       if (msg.role === 'instructor') {
         role = 'instructor'; instructors.add(ws);
         // The session so far follows the info, so a reloaded page can look back over it.
-        sendInfo(ws).then(() => send(ws, { type: 'attempts', list: attempts }));
+        sendInfo(ws).then(() => { send(ws, { type: 'attempts', list: attempts }); send(ws, { type: 'quiz', bank: quiz.bank }); });
         pushTrainees();
         return;
       }
@@ -458,6 +462,29 @@ wss.on('connection', (ws, req) => {
           break;
         }
         case 'stop': broadcastTrainees({ type: 'stop' }); break;
+        case 'quizAccept': quiz.accept(); pushQuiz(); break;
+        case 'quizSetChecker': quiz.setChecker(msg.name); pushQuiz(); break;
+        case 'quizSave': {
+          const r = quiz.saveItem(typeof msg.id === 'string' ? msg.id : null, msg.draft);
+          // The bank first, so the page already holds a new question when it is told its id.
+          if ('id' in r) pushQuiz();
+          send(ws, 'id' in r ? { type: 'quizSaved', ref: String(msg.ref), id: r.id } : { type: 'quizRefused', ref: String(msg.ref), problem: r.problem });
+          break;
+        }
+        case 'quizCheck': if (quiz.check(String(msg.id))) pushQuiz(); break;
+        case 'quizStatus':
+          if (['draft', 'adopted', 'resting'].includes(msg.status) && quiz.setStatus(String(msg.id), msg.status)) pushQuiz();
+          break;
+        case 'quizDelete':
+          if (Array.isArray(msg.ids) && quiz.remove(msg.ids.map(String))) pushQuiz();
+          break;
+        case 'quizImport': {
+          const result = quiz.import(msg.data);
+          if (result.added) pushQuiz();
+          send(ws, { type: 'quizImported', ref: String(msg.ref), result });
+          console.log(`question bank: imported ${result.added}, ${result.duplicates} already there, ${result.invalid.length} unreadable`);
+          break;
+        }
         case 'nextGroup': {
           // The phones go back to the join screen, so the next few people can pick them up.
           const released = trainees.size;

@@ -1,18 +1,23 @@
 import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { PROTOCOL_VERSION, type Attempt, type ClientMessage, type JudgeSettings, type Mark, type Question, type TapRecord, type TraineeInfo } from '@scoring-test/shared';
+import { PROTOCOL_VERSION, type Attempt, type ClientMessage, type JudgeSettings, type Mark, type Question, type QuizBank, type QuizImportResult, type QuizProblem, type TapRecord, type TraineeInfo } from '@scoring-test/shared';
 import { Socket } from '../src/ws';
 import { say, serverError, useLang, type Msg } from '../src/i18n';
 import { LangSelect } from '../src/LangSelect';
 import { Help } from '../src/Help';
 import { Author } from './Author';
 import { Run } from './Run';
+import { Rules } from './Rules';
 import type { Info, MarksEntry } from './types';
 
-type Tab = 'author' | 'run';
+type Tab = 'author' | 'run' | 'rules';
 function loadTab(): Tab {
-  try { return localStorage.getItem('st.tab') === 'run' ? 'run' : 'author'; } catch { return 'author'; }
+  try {
+    const v = localStorage.getItem('st.tab');
+    return v === 'run' || v === 'rules' ? v : 'author';
+  } catch { return 'author'; }
 }
+type QuizReply = { id?: string; problem?: QuizProblem; result?: QuizImportResult };
 
 function App() {
   const { lang, setLang, t } = useLang();
@@ -27,6 +32,8 @@ function App() {
   const [selected, setSelected] = useState('');   // the clip, shared by both tabs
   const [notice, setNotice] = useState<Msg | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [quizBank, setQuizBank] = useState<QuizBank | null>(null);
+  const [quizReplies, setQuizReplies] = useState<Record<string, QuizReply>>({});
   const sockRef = useRef<Socket | null>(null);
 
   useEffect(() => {
@@ -50,6 +57,10 @@ function App() {
           break;
         case 'error': setNotice(serverError(msg.code, msg.name)); break;
         case 'ended': break;
+        case 'quiz': setQuizBank(msg.bank); break;
+        case 'quizSaved': setQuizReplies(r => ({ ...r, [msg.ref]: { id: msg.id } })); break;
+        case 'quizRefused': setQuizReplies(r => ({ ...r, [msg.ref]: { problem: msg.problem } })); break;
+        case 'quizImported': setQuizReplies(r => ({ ...r, [msg.ref]: { result: msg.result } })); break;
       }
     });
     sock.start();
@@ -107,6 +118,7 @@ function App() {
         <div className="seg" role="group" aria-label={t.tabsLabel}>
           <button aria-pressed={tab === 'author'} onClick={() => setTab('author')}>{t.tabAuthor}</button>
           <button aria-pressed={tab === 'run'} onClick={() => setTab('run')}>{t.tabRun}</button>
+          <button aria-pressed={tab === 'rules'} onClick={() => setTab('rules')}>{t.tabRules}</button>
         </div>
         <div className="row">
           <Help t={t} sections={t.help.instructor} />
@@ -123,6 +135,8 @@ function App() {
 
       {!info ? (
         <div className="status inst-wide"><span className={'dot' + (connected ? ' on' : '')} />{connected ? t.connected : t.connecting}</div>
+      ) : tab === 'rules' ? (
+        <Rules t={t} lang={lang} bank={quizBank} send={send} replies={quizReplies} />
       ) : tab === 'author' ? (
         <Author
           t={t} videos={info.videos} selected={selected} onSelect={setSelected} entry={marks[selected]}

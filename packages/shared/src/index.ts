@@ -1,10 +1,12 @@
 // Shared between the instructor server and the web clients: the wire protocol and judging.
 import type { JudgeResult, JudgeSettings, Mark, Question } from './judge.ts';
+import type { QuizBank, QuizImportResult, QuizProblem, QuizStatus } from './quiz.ts';
 
 export const PROTOCOL_VERSION = 6;
 
 export * from './judge.ts';
 export * from './youtube.ts';
+export * from './quiz.ts';
 
 export type Side = 'chung' | 'hong';
 export type TapValue = 1 | 2 | 3 | 'gj' | 'undo';
@@ -112,7 +114,15 @@ export type ClientMessage =
   | { type: 'load'; question: Question }
   | { type: 'play'; questionId: string }
   | { type: 'stop' }
-  | { type: 'nextGroup' };
+  | { type: 'nextGroup' }
+  // instructor only: the rules quiz's question bank. `ref` pairs an answer with its request.
+  | { type: 'quizAccept' }
+  | { type: 'quizSetChecker'; name: string }
+  | { type: 'quizSave'; ref: string; id: string | null; draft: unknown }   // id null makes a new question
+  | { type: 'quizCheck'; id: string }
+  | { type: 'quizStatus'; id: string; status: QuizStatus }
+  | { type: 'quizDelete'; ids: string[] }
+  | { type: 'quizImport'; ref: string; data: unknown };
 
 /** Problems the server reports. Clients turn the code into text in the viewer's language. */
 export type ErrorCode = 'version' | 'session' | 'loadError' | 'badYoutube';
@@ -137,4 +147,8 @@ export type ServerMessage =
   | { type: 'tap'; tap: TapRecord }
   | { type: 'ended'; traineeId: string; questionId: string }
   | { type: 'attempts'; list: Attempt[] }     // the session so far, on connecting
-  | { type: 'attempt'; attempt: Attempt };    // one play, just started or just updated
+  | { type: 'attempt'; attempt: Attempt }     // one play, just started or just updated
+  | { type: 'quiz'; bank: QuizBank }          // the question bank, on connecting and after every change
+  | { type: 'quizSaved'; ref: string; id: string }
+  | { type: 'quizRefused'; ref: string; problem: QuizProblem }
+  | { type: 'quizImported'; ref: string; result: QuizImportResult };

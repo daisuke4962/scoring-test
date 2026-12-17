@@ -593,6 +593,68 @@ const en = {
           'Questions: how long to play before the first mark, how much that varies from one question to the next, and how long to keep playing after the last mark. The variation is fixed per question, so the same question always opens the same way, but nobody learns how long to wait.',
         ],
       },
+      {
+        h: 'Rules test 1: before you start',
+        lines: [
+          'The rules test is a bank of three-choice questions on the Kyorugi and Poomsae rules, in Japanese and English, set as an exam or opened for practice. Trainees answer on their phones, joining the same way as for the scoring test.',
+          'Scoring Test is a free tool for practice. It is not an official WT or national federation test. The questions, the rules documents used, any AI service used (its terms and its cost) and what is done with the results are the responsibility of the instructor who uses them. The author does not guarantee that any question is right.',
+          'The app comes with no rules document and no questions. Use the latest official rules you obtain yourself; which document and edition to use, and whether to use one at all, is up to you.',
+          'Enter your name under "Who checks" once. It goes on every question you check, in the bank and in exported files.',
+        ],
+      },
+      {
+        h: 'Rules test 2: questions, checking and adopting',
+        lines: [
+          'Every question starts as a draft, however it was made: by hand, by an AI, or read from a file. Only adopted questions are ever set.',
+          'Open a draft, read it against the article it cites, fix anything that is wrong, save, and press "Checked against the rules". Only then can it be adopted. There is no adopting many at once.',
+          'The check keeps your name and the date. Changing the question, a choice, the answer or the explanation afterwards removes the check and sends the question back to draft.',
+          '"Resting" questions are kept but not set. When the rules change, the edition on each question helps find the old ones.',
+          'Export writes the bank (or what is shown) to one file to share with other instructors. Questions read from a file come in as drafts, and ones already in the bank are skipped.',
+        ],
+      },
+      {
+        h: 'Rules test 3: making questions with any chat AI',
+        lines: [
+          'Press "Make with AI". Choose the discipline, the name of the rules edition, how many of each level (10 to 30 at a time works well) and, if you like, which chapter or articles to draw from.',
+          'Press "Copy the request". Open your AI (ChatGPT, Gemini, Claude, Copilot and so on), attach the rules PDF, paste the request and send it.',
+          'Copy the whole answer, paste it under step 4 and press "Read the answer". Readable questions go in as drafts; any that cannot be used are listed with the reason.',
+          'If the answer was cut off, the whole questions before the cut are kept: ask for fewer at a time. If your AI cannot take the PDF (free plans often cannot, or stop part-way through a long one), split the PDF by chapter, or paste the text of a chapter after the request instead.',
+          'AI questions can contain mistakes. Check every one against the rules before adopting it.',
+        ],
+      },
+      {
+        h: 'Rules test 4: making questions through an API (optional)',
+        lines: [
+          'Only for instructors with their own API contract with an AI company: Anthropic (Claude), OpenAI (ChatGPT), Google (Gemini), or another service with an OpenAI-style API (enter its address).',
+          'Press "Make with an API", choose the company, paste your key and press "Save and check". The list of models comes from the company. A key the company does not accept is not kept.',
+          'Choose a model, set what to make as for copy and paste, choose the rules PDF (or paste the text), and press "Send and make". The questions come back as drafts, with the tokens used.',
+          'Cost: use is charged to your account with that company, by its own prices. A chat subscription (Claude Pro, ChatGPT Plus and so on) does not include API use. As a rough guide, 50 questions from a 100-page PDF with Claude Opus 5.5 is about $1 to $2.',
+          'Data: the PDF or text you choose and the request are sent to the company you chose. Trainees\' names and answers are never sent to any AI.',
+          'The key is kept on this PC, encrypted for your Windows user. It is never shown, logged or put in exported files. "Remove the key" deletes it.',
+          'Not every model reads PDFs; if yours does not, paste the text. If something goes wrong (wrong key, no credit, too many requests, a refusal), the panel says what to do.',
+          'Tried so far only against a stand-in for each company, not yet with each company itself.',
+        ],
+      },
+      {
+        h: 'Rules test 5: exam',
+        lines: [
+          'Open "Rules test" then "Exam". Choose the disciplines, levels, number of questions (10 to 50), the order (different for each trainee, or the same), a time limit, a pass line, and when trainees see the answers. If there are not enough adopted questions, it says how many more are needed.',
+          'Press "Start the exam". Phones that are already in, and phones that join later, show the exam instead of the clips. Each phone gets the choices in its own order, and nothing on a phone says which is right until you allow it.',
+          'Trainees answer one question per screen, can go back and change answers, and press Submit at the end. Each answer is sent as it is chosen and is kept if the connection drops.',
+          'You see who is in, how many each has answered and who has submitted. "Close the exam" makes everyone\'s answers final; with a time limit it closes by itself.',
+          'After closing: scores, pass or fail, and every question from the most missed. Publish the answers to show them on the phones. Save as CSV. The record is also saved in the data folder.',
+          '"Finish and go back" ends it; the phones return to the scoring test. The scoring test cannot send questions while the rules test is on.',
+        ],
+      },
+      {
+        h: 'Rules test 6: practice',
+        lines: [
+          'Open "Practice", choose what may be practised and press "Open practice". Trainees choose the discipline, level and number of questions on their phones, as often as they like.',
+          'Each answer is marked at once, with the right answer, the explanation and the article. At the end they can try again only the ones they got wrong.',
+          'Every finished run is kept on this PC: the list shows who, when, what and the score, and which articles were missed. Filter by name and save as CSV. Practice is kept apart from exam results.',
+          'Practice works while this PC is reachable: on the room\'s network, or online through the link.',
+        ],
+      },
     ],
     trainee: [
       {
@@ -604,6 +666,15 @@ const en = {
           'Presses still count for a moment after the video stops, so a point scored near the end is judged as fairly as one in the middle.',
           'Your result appears by itself once it has been checked.',
           'Joined through a link (online)? Keep this page in front with the sound on, and do not switch apps during a question. If the phone asks, press the play button in the video once. If there is no sound, press Sound on at the top.',
+        ],
+      },
+      {
+        h: 'Rules test on the phone',
+        lines: [
+          'When the instructor runs an exam or opens practice, the phone shows it instead of the clips. It is unofficial practice; the questions were checked by the instructor.',
+          'Exam: one question per screen. Tap a choice, use Back and Next or the numbers to move, and press Submit at the end. Answers cannot be changed after submitting. Each answer is sent as you choose it, and is kept if the connection drops.',
+          'The answers show when the instructor allows: right after submitting, after the instructor publishes them, or not at all.',
+          'Practice: choose the discipline, level and number of questions and press Start. Each answer is marked at once with the explanation. At the end you can try again only the ones you got wrong.',
         ],
       },
     ],
@@ -1195,6 +1266,68 @@ const ja: Dict = {
           '問題: 最初の得点までどれだけ再生するか、その長さを問題ごとにどれだけばらつかせるか、最後の得点のあとどれだけ続けるか。ばらつきは問題ごとに固定なので、同じ問題はいつも同じように始まりますが、待ち時間は覚えられません。',
         ],
       },
+      {
+        h: 'ルールテスト 1：始める前に',
+        lines: [
+          'ルールテストは、キョルギとプムセのルールを確かめる三択の問題集です。日本語と英語で、試験として出すことも、練習に開くこともできます。受講者は採点テストと同じ入り方でスマホから答えます。',
+          'Scoring Test は練習のための無償の道具です。WT や各国の連盟の公式の試験ではありません。問題の内容、使う規則の文書、使う AI サービス（その利用規約と費用）、結果の扱いは、使う講師の責任です。作者は問題の正しさを保証しません。',
+          'アプリには規則の文書も問題も入っていません。最新版の公式ルールはご自身で用意してください。どの文書や版を使うか、使うかどうかも講師が決めます。',
+          '最初に「確かめる人」に名前を入れておきます。確かめた問題すべてに付き、問題集と書き出したファイルに残ります。',
+        ],
+      },
+      {
+        h: 'ルールテスト 2：問題の確かめと採用',
+        lines: [
+          'どの問題も下書きから始まります。手で作っても、AI で作っても、ファイルから読み込んでも同じです。出題に使うのは採用した問題だけです。',
+          '下書きを開き、書かれた条文と照らして読み、違うところを直して保存し、「条文と照らして確かめた」を押します。そのあとで初めて採用できます。まとめて採用はできません。',
+          '確認には名前と日時が残ります。そのあとで問題文・選択肢・正解・解説を直すと確認は外れ、下書きに戻ります。',
+          '「休み」の問題は残りますが出題しません。規則が改定されたときは、問題に付けた規則の版で古い問題を探せます。',
+          '書き出すと、問題集（または表示中の問題）が1つのファイルになり、ほかの講師と分け合えます。読み込んだ問題は下書きで入り、問題集に既にある問題は入りません。',
+        ],
+      },
+      {
+        h: 'ルールテスト 3：チャットの AI で作る（コピペ）',
+        lines: [
+          '「AI で作る」を押します。種目、規則の版の名前、難易度ごとの数（1回10〜30問が目安）、必要なら問題にする章や条文を選びます。',
+          '「依頼文をコピー」を押します。自分の AI（ChatGPT、Gemini、Claude、Copilot など）を開き、規則の PDF を添付して、依頼文を貼って送ります。',
+          'AI の答えを丸ごとコピーし、手順4に貼って「答えを読み取る」を押します。読めた問題は下書きに入り、使えない問題は理由と一緒に出ます。',
+          '答えが途中で切れたときは、切れる前の問題だけが入ります。一度に作る数を減らしてください。AI が PDF を受け付けないとき（無料プランでは添付できなかったり、長い PDF を読み切れなかったりします）は、PDF を章ごとに分けるか、依頼文のあとに章の文章を貼ってください。',
+          'AI の問題には誤りが混じることがあります。1問ずつ規則と照らして確かめてから採用してください。',
+        ],
+      },
+      {
+        h: 'ルールテスト 4：API で作る（任意）',
+        lines: [
+          'AI の会社と自分で API の契約をしている講師向けです。使えるのは Anthropic（Claude）、OpenAI（ChatGPT）、Google（Gemini）と、OpenAI と同じ形の API を持つほかのサービス（アドレスを入れる）です。',
+          '「API で作る」を押し、会社を選び、キーを貼って「保存して確かめる」を押します。モデルの一覧は会社から取ってきます。会社が受け付けなかったキーは残しません。',
+          'モデルを選び、作る内容をコピペのときと同じように決め、規則の PDF を選んで（または文章を貼って）「送って作る」を押します。問題は下書きで入り、使ったトークンの量が出ます。',
+          '費用：その会社のあなたのアカウントに、その会社の料金で請求されます。チャットの月額プラン（Claude Pro、ChatGPT Plus など）に API の利用は含まれません。目安として、Claude Opus 5.5 で約100ページの PDF から50問を作ると約 $1〜2 です。',
+          'データ：選んだ PDF または文章と依頼文が、選んだ会社へ送られます。受講者の名前や答えは、どの AI にも送りません。',
+          'キーはこのパソコンの中に、Windows のユーザーごとに暗号化して保存します。画面・ログ・書き出したファイルには出しません。「キーを消す」で消せます。',
+          'PDF を読めないモデルもあります。そのときは文章を貼ってください。キーが違う、残高がない、送る回数が多すぎる、AI が断った、などのときは、何をすればよいかが画面に出ます。',
+          'いまのところ、各社の代わりを相手にした確認だけで、各社そのものでの確認はまだです。',
+        ],
+      },
+      {
+        h: 'ルールテスト 5：試験',
+        lines: [
+          '「ルールテスト」の「試験」を開きます。種目、難易度、問題数（10〜50）、問題の順番（受講者ごとに入れ替える／全員同じ）、制限時間、合格ライン、答え合わせを見せる時期を選びます。採用済みの問題が足りないときは、あと何問要るかが出ます。',
+          '「試験を始める」を押すと、参加しているスマホにも、あとから入ったスマホにも、動画の代わりに試験が出ます。選択肢の並びはスマホごとに違い、答え合わせを許すまで、スマホにはどれが正解かを送りません。',
+          '受講者は1画面に1問ずつ答え、戻って直せます。最後に「提出する」を押します。答えは選ぶたびに送られ、回線が切れても残ります。',
+          '講師の画面には、参加した人、人ごとの回答数、提出したかが出ます。「締め切る」で全員の答えが確定します。制限時間があれば、時間が来ると自動で締め切ります。',
+          '締め切ると、点数・合否と、正答率の低い順の問題ごとの結果が出ます。「答え合わせを公開」でスマホに答えが出ます。CSV で保存できます。記録はデータのフォルダーにも保存されます。',
+          '「試験を終えて戻る」で終わり、スマホは採点テストに戻ります。ルールテストの間は、採点テストの出題はできません。',
+        ],
+      },
+      {
+        h: 'ルールテスト 6：練習',
+        lines: [
+          '「練習」を開き、練習できる範囲を選んで「練習を開く」を押します。受講者はスマホで種目・難易度・問題数を選び、何度でも練習できます。',
+          '1問ごとに正解か不正解、正しい答え、解説、条文が出ます。最後に、間違えた問題だけをもう一度解けます。',
+          '終わった練習はすべてこのパソコンに残ります。一覧で、誰が・いつ・何を・何点で、どの条文を間違えたかが見られます。名前で絞り込め、CSV で保存できます。試験の成績とは分けてあります。',
+          '練習ができるのは、このパソコンにつながっている間です（会場のネットワークか、オンラインのリンク）。',
+        ],
+      },
     ],
     trainee: [
       {
@@ -1206,6 +1339,15 @@ const ja: Dict = {
           '動画が止まったあとも少しのあいだ押しは数えられます。終わり際の得点も、途中の得点と同じように判定されます。',
           '判定が終わると、結果が自動で出ます。',
           'リンクから参加したとき（オンライン）は、問題の間はこのページを前に出したまま、音を出して、他のアプリに切り替えないでください。「動画の中の再生ボタンを押してください」と出たら一度押します。音が出ないときは、上の「音を出す」を押します。',
+        ],
+      },
+      {
+        h: 'スマホでのルールテスト',
+        lines: [
+          '講師が試験を始めるか練習を開くと、動画の代わりにその画面が出ます。非公式の練習用で、問題は講師が確かめたものです。',
+          '試験：1画面に1問です。選択肢をタップし、「前へ」「次へ」か番号で移り、最後に「提出する」を押します。提出したあとは変えられません。答えは選ぶたびに送られ、回線が切れても残ります。',
+          '答え合わせは、講師の決めたときに出ます（提出したらすぐ／講師が公開したとき／出さない）。',
+          '練習：種目・難易度・問題数を選んで「始める」を押します。1問ごとに正解と解説が出ます。最後に、間違えた問題だけをもう一度解けます。',
         ],
       },
     ],

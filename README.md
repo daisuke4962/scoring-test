@@ -2,6 +2,8 @@
 
 Seminar tool for taekwondo kyorugi judges: the instructor's PC sends short match clips to trainees' phones, trainees tap the points as they see them, and the PC records when they tapped relative to the clip. Phones join over the room's network, or from anywhere through an online link.
 
+It also has a **rules test**: a bank of three-choice questions on the Kyorugi and Poomsae rules, in Japanese and English, set as an exam or opened for practice on the same phones.
+
 Successor to Referee Trainer. Requirements: see the Scoring Test requirements document (draft 0.1).
 
 Not a World Taekwondo product and not a measuring instrument. It is for practice: the answers it judges against are the marks the instructor made by hand, and a real match has a real jury. MIT licensed (see `LICENSE`) — take it, change it, use it for your own seminars.
@@ -24,6 +26,7 @@ What the app fetches from the internet:
 - its own update, and only after asking
 - in online mode, the connection to Cloudflare that makes the link
 - YouTube, on the phones only
+- only if the instructor sets it up: the AI company of their choice, when making rules questions through its API (see below)
 
 Online mode downloads nothing on the day: `cloudflared` comes with the installer.
 
@@ -103,6 +106,30 @@ Question authoring and judging, the session record and CSV, rotating groups, and
 
 Testing note: two browser tabs on one machine share `localStorage`, so the second tab's name overwrites the first. Real phones each have their own storage, so this only affects tab-based testing.
 
+## Rules test
+
+A bank of three-choice questions on the WT Kyorugi and Poomsae rules, with each question in Japanese and English, at three levels. The app ships with **no rules text and no questions**: the instructor brings the latest official rules and makes or collects the questions. Which document, which edition, and whether to use the rules test at all is the instructor's decision. The first time the tab opens it says so, and asks the instructor to accept it.
+
+**Responsibility.** Scoring Test is free and unofficial. The questions, the rules documents used, any AI service used (its terms and its cost), and what is done with the results are the responsibility of the instructor who uses them. The author does not guarantee any question, any more than the MIT licence's "as is" does for the code.
+
+**Checked before use.** Every question starts as a draft: typed, made by an AI, or read from a file. Only a person can adopt it, one at a time, after pressing *Checked against the rules*; the check records their name and the date, and editing the question afterwards removes it. Only adopted questions are ever set.
+
+**Making questions.**
+- **By hand**, in the editor.
+- **With any chat AI**, by copy and paste: the app writes the request (discipline, rules edition, how many at each level, optional scope, and the questions already in the bank so they are not repeated), the instructor sends it with the rules PDF to whatever AI they use, and pastes the answer back. Works with any AI and any plan, free ones included.
+- **Through an API** (optional), for instructors who have their own API contract: Anthropic (Claude), OpenAI (ChatGPT), Google (Gemini), or any service with an OpenAI-style API at an address the instructor gives. The server sends the request and the rules PDF (or pasted text) itself, streams the answer, and shows the tokens used. The cost is charged to the instructor's own account by that company; a chat subscription (Claude Pro, ChatGPT Plus and so on) does not include API use. As a rough guide, 50 questions from a 100-page PDF with Claude Opus 5.5 is about $1 to $2. For the newest Claude models the request asks Anthropic to retry on another model if the first declines (server-side fallback).
+- **From a file** another instructor exported. Imported questions arrive as drafts.
+
+**API keys** are stored in `data/quiz/ai.json`, encrypted for the Windows user (Electron's `safeStorage` in the installed app, DPAPI when run from source). They are never sent to a page, written to the log or put in an exported file, and they are removed from any error message a company sends back. A key the company rejects when it is saved is not kept. *Remove the key* deletes it. Only the PDF or text and the request go to the company; trainees' names and answers never go to any AI.
+
+So far the API path has been tested against a local stand-in for each company, not yet with each company itself.
+
+**Exam.** Choose disciplines, levels, the number of questions, the order (shuffled per trainee or the same for all), a time limit, a pass line, and when the answers show (on submitting, when the instructor publishes, or never). Each phone gets its own order of questions and choices, and no phone learns which choice is right until the answers are published. Answers are sent as they are chosen and survive a dropped connection. Closing gives scores, pass or fail, and every question from the most missed; the record is saved in `data/sessions` and as CSV.
+
+**Practice.** The instructor opens practice for a chosen range; trainees choose the discipline, level and number on their phones, as often as they like, see each answer marked with its explanation and article, and can retry only what they missed. Every finished run is kept in `data/quiz/practice.jsonl`, listed by person and date, and saved as CSV. Practice works only while the phones can reach the PC (in the room, or online through the link).
+
+While the rules test is on, the scoring test cannot send questions, and the phones show the exam or practice instead of the clips.
+
 ## Layout
 
 | Path | What |
@@ -112,6 +139,7 @@ Testing note: two browser tabs on one machine share `localStorage`, so the secon
 | `apps/web` | Vite + React. Two pages: `/trainee/` (phones) and `/instructor/` (PC) |
 | `data/videos` | Uploaded clips (ignored by git) |
 | `data/marks` | Each clip's marks and its YouTube link |
+| `data/quiz` | The rules question bank, practice records, and the encrypted API keys |
 | `apps/desktop/vendor` | `cloudflared.exe` and its licence, fetched by `fetch-cloudflared.mjs` (ignored by git) |
 
 ## Run

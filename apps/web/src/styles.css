@@ -188,3 +188,6 @@ table.taps td.n{text-align:right}
 .quiz-correct{display:flex;align-items:center;gap:4px;font-size:13px;cursor:pointer}
 .quiz-status{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:12px}
 .sel.sm.quiz-filter{width:150px}
+.quiz-step{font-size:13px;margin:6px 0 0;color:var(--fg)}
+.quiz-prompt{font-size:12px;line-height:1.45;white-space:pre-wrap}
+.quiz-counts{font-size:13px;gap:14px}

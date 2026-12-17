@@ -49,7 +49,7 @@ export type QuizDraft = Pick<QuizItem, 'discipline' | 'level' | 'ja' | 'en' | 'a
 /** Why a question cannot be kept. Pages turn the code into text in the viewer's language. */
 export type QuizProblem =
   | 'notObject' | 'discipline' | 'level' | 'noLanguage' | 'question' | 'choices'
-  | 'choicesSame' | 'answer';
+  | 'choicesSame' | 'answer' | 'article';
 
 /** The file the bank is shared in. A bare array of questions is read too. */
 export const QUIZ_FILE_FORMAT = 'scoring-test-quiz';
@@ -78,13 +78,36 @@ function cleanText(raw: unknown): QuizText | null | 'bad' {
   if (typeof raw !== 'object') return 'bad';
   const r = raw as Record<string, unknown>;
   const list = Array.isArray(r.choices) ? r.choices : [];
-  const choices = [str(list[0]), str(list[1]), str(list[2])] as [string, string, string];
+  const choices = stripLetters([str(list[0]), str(list[1]), str(list[2])]);
   const text: QuizText = { q: str(r.q ?? r.question), choices, why: str(r.why ?? r.explanation) };
   if (isBlankText(text)) return null;
   // Three choices, no more and no less: a fourth would be quietly dropped otherwise.
   if (list.length > 3) return 'bad';
   return text;
 }
+
+/**
+ * AI answers sometimes write the letters into the choices ("A. Chung", "(B) Hong"). Take them off,
+ * but only when all three carry A, B and C in that order, so a choice that really starts with a
+ * letter is left alone.
+ */
+function stripLetters(c: string[]): [string, string, string] {
+  const re = (letter: string) => new RegExp(`^[(（]?${letter}[).．:：)）]\\s*`, 'i');
+  const marked = c.every((s, i) => re('ABC'[i]).test(s));
+  return (marked ? c.map((s, i) => s.replace(re('ABC'[i]), '').trim()) : c) as [string, string, string];
+}
+
+// The words an AI, or a person writing a file by hand, may use instead of ours.
+const DISCIPLINE_WORDS: Record<string, Discipline> = {
+  kyorugi: 'kyorugi', kyorugui: 'kyorugi', sparring: 'kyorugi', 'キョルギ': 'kyorugi', '組手': 'kyorugi',
+  poomsae: 'poomsae', poomse: 'poomsae', forms: 'poomsae', 'プムセ': 'poomsae', '型': 'poomsae',
+};
+const LEVEL_WORDS: Record<string, Level> = {
+  basic: 'basic', easy: 'basic', '基本': 'basic',
+  standard: 'standard', medium: 'standard', normal: 'standard', intermediate: 'standard', '標準': 'standard',
+  hard: 'hard', difficult: 'hard', advanced: 'hard', '難しい': 'hard',
+};
+const word = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : '');
 
 function textProblem(t: QuizText): QuizProblem | null {
   if (!t.q) return 'question';
@@ -100,9 +123,9 @@ function textProblem(t: QuizText): QuizProblem | null {
 export function cleanDraft(raw: unknown): { draft: QuizDraft } | { problem: QuizProblem } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { problem: 'notObject' };
   const r = raw as Record<string, unknown>;
-  const discipline = DISCIPLINES.find(d => d === r.discipline);
+  const discipline = DISCIPLINE_WORDS[word(r.discipline)];
   if (!discipline) return { problem: 'discipline' };
-  const level = LEVELS.find(l => l === r.level);
+  const level = LEVEL_WORDS[word(r.level)];
   if (!level) return { problem: 'level' };
   const ja = cleanText(r.ja), en = cleanText(r.en);
   if (ja === 'bad' || en === 'bad') return { problem: 'choices' };
@@ -187,8 +210,10 @@ export interface QuizImportResult {
  * checks for themselves.
  */
 export function importItems(
-  raw: unknown, bank: QuizItem[], makeId: () => string, now: string, source: QuizSource = 'import',
+  raw: unknown, bank: QuizItem[], makeId: () => string, now: string,
+  opts: { source?: QuizSource; requireArticle?: boolean } = {},
 ): { items: QuizItem[]; result: QuizImportResult } {
+  const source = opts.source ?? 'import';
   const list: unknown[] = Array.isArray(raw)
     ? raw
     : raw && typeof raw === 'object' && Array.isArray((raw as { items?: unknown }).items)
@@ -201,6 +226,8 @@ export function importItems(
   list.forEach((entry, index) => {
     const c = cleanDraft(entry);
     if ('problem' in c) { result.invalid.push({ index, problem: c.problem }); return; }
+    // An AI's question must say where in the rules it comes from, or it cannot be checked.
+    if (opts.requireArticle && !c.draft.article) { result.invalid.push({ index, problem: 'article' }); return; }
     if ([...bank, ...items].some(b => sameQuestion(b, c.draft))) { result.duplicates++; return; }
     items.push(newItem(c.draft, source, makeId(), now));
     result.added++;

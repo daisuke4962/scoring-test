@@ -7,6 +7,7 @@ export const PROTOCOL_VERSION = 6;
 export * from './judge.ts';
 export * from './youtube.ts';
 export * from './quiz.ts';
+export * from './quizpaste.ts';
 
 export type Side = 'chung' | 'hong';
 export type TapValue = 1 | 2 | 3 | 'gj' | 'undo';
@@ -122,7 +123,8 @@ export type ClientMessage =
   | { type: 'quizCheck'; id: string }
   | { type: 'quizStatus'; id: string; status: QuizStatus }
   | { type: 'quizDelete'; ids: string[] }
-  | { type: 'quizImport'; ref: string; data: unknown };
+  // A shared file ('import'), or the questions found in an AI's answer ('paste').
+  | { type: 'quizImport'; ref: string; data: unknown; source?: 'import' | 'paste' };
 
 /** Problems the server reports. Clients turn the code into text in the viewer's language. */
 export type ErrorCode = 'version' | 'session' | 'loadError' | 'badYoutube';

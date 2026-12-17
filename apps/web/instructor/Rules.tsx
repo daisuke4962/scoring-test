@@ -5,6 +5,7 @@ import {
   type QuizItem, type QuizLang, type QuizProblem, type QuizStatus, type QuizText,
 } from '@scoring-test/shared';
 import { fmt, type Dict, type Lang } from '../src/i18n';
+import { AiPaste } from './AiPaste';
 
 /** What the editor holds: every field as typed, both languages always present. */
 interface Form {
@@ -82,7 +83,7 @@ function Bank({ t, lang, bank, send, replies }: Props & { bank: QuizBank }) {
   const [langFilter, setLangFilter] = useState<LangFilter>('all');
   const [search, setSearch] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  // The question open in the editor: an id, 'new', or nothing.
+  // What the right column shows above the list: a question (its id, or 'new'), the AI panel, or nothing.
   const [open, setOpen] = useState<string | null>(null);
   const [importRef, setImportRef] = useState<string | null>(null);
   const [importNote, setImportNote] = useState<string | null>(null);
@@ -119,7 +120,7 @@ function Bank({ t, lang, bank, send, replies }: Props & { bank: QuizBank }) {
       const next = new Set([...p].filter(id => ids.has(id)));
       return next.size === p.size ? p : next;
     });
-    if (open && open !== 'new' && !items.some(x => x.id === open)) setOpen(null);
+    if (open && open !== 'new' && open !== 'ai' && !items.some(x => x.id === open)) setOpen(null);
   }, [items, open]);
 
   // The answer to an import.
@@ -225,7 +226,11 @@ function Bank({ t, lang, bank, send, replies }: Props & { bank: QuizBank }) {
       </div>
 
       <div className="col">
-        {open && (
+        {open === 'ai' && (
+          <AiPaste t={t} lang={lang} bank={bank} send={send} replies={replies} onClose={() => setOpen(null)}
+            onReview={() => { setDiscipline('all'); setLevel('all'); setStatus('draft'); setLangFilter('all'); setSearch(''); setOpen(null); }} />
+        )}
+        {open && open !== 'ai' && (
           <Editor key={open} t={t} lang={lang} bank={bank} item={open === 'new' ? null : items.find(x => x.id === open) ?? null}
             send={send} replies={replies} onClose={() => setOpen(null)} onCreated={id => setOpen(id)} />
         )}
@@ -233,7 +238,10 @@ function Bank({ t, lang, bank, send, replies }: Props & { bank: QuizBank }) {
         <div className="card">
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <h2>{q.bank} <span className="muted">· {fmt(q.counts, counts)}</span></h2>
-            <button className="btn primary" style={{ height: 36, fontSize: 13 }} onClick={() => setOpen('new')}>{q.newQuestion}</button>
+            <div className="row">
+              <button className="btn" style={{ height: 36, fontSize: 13 }} onClick={() => setOpen('ai')}>{q.ai.open}</button>
+              <button className="btn primary" style={{ height: 36, fontSize: 13 }} onClick={() => setOpen('new')}>{q.newQuestion}</button>
+            </div>
           </div>
           {items.length === 0 ? <div className="status">{q.none}</div> : (
             <>

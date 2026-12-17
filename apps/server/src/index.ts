@@ -479,10 +479,10 @@ wss.on('connection', (ws, req) => {
           if (Array.isArray(msg.ids) && quiz.remove(msg.ids.map(String))) pushQuiz();
           break;
         case 'quizImport': {
-          const result = quiz.import(msg.data);
+          const result = quiz.import(msg.data, msg.source === 'paste' ? 'paste' : 'import');
           if (result.added) pushQuiz();
           send(ws, { type: 'quizImported', ref: String(msg.ref), result });
-          console.log(`question bank: imported ${result.added}, ${result.duplicates} already there, ${result.invalid.length} unreadable`);
+          console.log(`question bank (${msg.source === 'paste' ? 'from an AI' : 'from a file'}): added ${result.added}, ${result.duplicates} already there, ${result.invalid.length} unreadable`);
           break;
         }
         case 'nextGroup': {

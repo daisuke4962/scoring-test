@@ -126,7 +126,10 @@ async function aiModels(ws: WebSocket, ref: string, provider: Provider, fresh = 
     send(ws, { type: 'aiModels', ref, provider, models });
   } catch (err) {
     if (fresh && err instanceof AiError && err.problem === 'badKey') aiKeys.deleteKey(provider);
-    send(ws, { type: 'aiFailed', ref, ...aiFail(err) });
+    const failed = aiFail(err);
+    // Only the problem code: the company's own message is shown on screen, not logged.
+    console.log(`question bank: ${provider} did not give its model list (${failed.problem})${fresh && failed.problem === 'badKey' ? ', so the key was not kept' : ''}`);
+    send(ws, { type: 'aiFailed', ref, ...failed });
   }
   pushAi();
 }

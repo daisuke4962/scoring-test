@@ -632,7 +632,8 @@ const en = {
           'Data: the PDF or text you choose and the request are sent to the company you chose. Trainees\' names and answers are never sent to any AI.',
           'The key is kept on this PC, encrypted for your Windows user. It is never shown, logged or put in exported files. "Remove the key" deletes it.',
           'Not every model reads PDFs; if yours does not, paste the text. If something goes wrong (wrong key, no credit, too many requests, a refusal), the panel says what to do.',
-          'Tried so far only against a stand-in for each company, not yet with each company itself.',
+          'The PDF is sent again with every request, so a few large requests cost less than many small ones. In a real run, 15 questions from a 2.5 MB rules PDF with Claude Opus 5.5 used about 221,000 tokens in and 6,000 out, roughly $1.',
+          'Checked with Anthropic (Claude) itself. OpenAI, Google and OpenAI-style services have so far been tried only against a stand-in.',
         ],
       },
       {
@@ -1305,7 +1306,8 @@ const ja: Dict = {
           'データ：選んだ PDF または文章と依頼文が、選んだ会社へ送られます。受講者の名前や答えは、どの AI にも送りません。',
           'キーはこのパソコンの中に、Windows のユーザーごとに暗号化して保存します。画面・ログ・書き出したファイルには出しません。「キーを消す」で消せます。',
           'PDF を読めないモデルもあります。そのときは文章を貼ってください。キーが違う、残高がない、送る回数が多すぎる、AI が断った、などのときは、何をすればよいかが画面に出ます。',
-          'いまのところ、各社の代わりを相手にした確認だけで、各社そのものでの確認はまだです。',
+          'PDF は依頼のたびに送り直されます。小さく何度も頼むより、まとめて頼む方が安く済みます。実際に試したところ、Claude Opus 5.5 で 2.5 MB の規則の PDF から15問を作ると、入力約22万トークン・出力約6千トークンで、約 $1 でした。',
+          'Anthropic（Claude）は実際に確かめました。OpenAI、Google、OpenAI と同じ形のサービスは、まだ代わりを相手にした確認だけです。',
         ],
       },
       {

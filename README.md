@@ -122,7 +122,7 @@ A bank of three-choice questions on the WT Kyorugi and Poomsae rules, with each 
 
 **API keys** are stored in `data/quiz/ai.json`, encrypted for the Windows user (Electron's `safeStorage` in the installed app, DPAPI when run from source). They are never sent to a page, written to the log or put in an exported file, and they are removed from any error message a company sends back. A key the company rejects when it is saved is not kept. *Remove the key* deletes it. Only the PDF or text and the request go to the company; trainees' names and answers never go to any AI.
 
-So far the API path has been tested against a local stand-in for each company, not yet with each company itself.
+Checked with Anthropic itself: Claude Opus 5.5 made 15 questions from a 2.5 MB rules PDF in under a minute, using about 221,000 input and 6,000 output tokens (roughly $1). The PDF is sent with every request, so fewer, larger requests cost less. OpenAI, Google and OpenAI-style services have so far been tried only against a local stand-in.
 
 **Exam.** Choose disciplines, levels, the number of questions, the order (shuffled per trainee or the same for all), a time limit, a pass line, and when the answers show (on submitting, when the instructor publishes, or never). Each phone gets its own order of questions and choices, and no phone learns which choice is right until the answers are published. Answers are sent as they are chosen and survive a dropped connection. Closing gives scores, pass or fail, and every question from the most missed; the record is saved in `data/sessions` and as CSV.
 
